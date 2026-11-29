@@ -1,0 +1,210 @@
+@page "/order/{Number}"
+@attribute [Authorize]
+
+<PageTitle>Order @(_order?.OrderNumber ?? "") · Novera</PageTitle>
+
+@if (_order is null)
+{
+    <div class="container page">
+        <div class="empty-state">
+            <h3>Order not found</h3>
+            <p>This order does not exist or belongs to another account.</p>
+            <p style="margin-top: 16px;"><a class="btn btn-primary" href="/account/orders">My orders</a></p>
+        </div>
+    </div>
+}
+else
+{
+    <div class="container page">
+        @if (JustPlaced)
+        {
+            <div class="panel" style="margin-bottom: 18px; border-color: #bfe3cf; background: var(--ok-soft);">
+                <div style="display: flex; gap: 14px; align-items: center;">
+                    <span style="font-size: 1.6rem;">🎉</span>
+                    <div>
+                        <b>Thank you, @_order.RecipientName!</b>
+                        <div style="font-size: .86rem; color: var(--ink-2);">
+                            Your order is confirmed. We will notify you when it ships.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div class="order-head">
+            <div>
+                <span class="eyebrow">Order</span>
+                <div class="num">@_order.OrderNumber</div>
+                <h1>@(OrderFlow.IsTerminal(_order.Status) ? OrderFlow.Label(_order.Status) : OrderFlow.Label(_order.Status))</h1>
+                <p class="muted" style="font-size: .85rem; margin-top: 4px;">
+                    Placed @Money.Date(_order.CreatedAt) · @_order.Items.Sum(i => i.Quantity) item(s)
+                </p>
+            </div>
+            <div style="display: grid; gap: 8px; justify-items: end;">
+                <span class="chip @OrderFlow.ChipClass(_order.Status)"><span class="dot"></span>@OrderFlow.Label(_order.Status)</span>
+                <span class="chip @OrderFlow.PaymentChip(_order.PaymentStatus)">@OrderFlow.PaymentLabel(_order.PaymentStatus)</span>
+                @if (_order.PaymentStatus != PaymentStatus.Paid && _order.PaymentMethod != PaymentMethod.Cod && _order.Status != OrderStatus.Cancelled)
+                {
+                    <a class="btn btn-primary btn-sm" href="@($"/pay/{_order.Id}")">Complete payment</a>
+                }
+            </div>
+        </div>
+
+        @if (_order.Status == OrderStatus.Cancelled)
+        {
+            <div class="panel" style="margin-top: 18px; border-color: #f3c6c1; background: var(--danger-soft);">
+                <b>This order was cancelled.</b>
+                <p style="font-size: .86rem; margin-top: 4px;">
+                    Any payment already made will be refunded to the original method within 3–5 business days.
+                    Items were returned to stock.
+                </p>
+            </div>
+        }
+        else
+        {
+            <div class="steps">
+                @for (var i = 0; i < OrderFlow.Steps.Length; i++)
+                {
+                    var step = OrderFlow.Steps[i];
+                    var index = OrderFlow.StepIndex(_order.Status);
+                    var cls = i < index ? "done" : i == index ? "done current" : "";
+                    <div class="step @cls">
+                        <span>@OrderFlow.Label(step)</span>
+                    </div>
+                }
+            </div>
+        }
+
+        <div class="checkout-grid" style="margin-top: 22px;">
+            <div>
+                <div class="panel">
+                    <h3>Items</h3>
+                    <div class="order-lines">
+                        @foreach (var item in _order.Items)
+                        {
+                            <div class="order-line">
+                                <img src="@ImageFor(item)" alt="@item.ProductName" />
+                                <div>
+                                    <a class="ol-name" href="@($"/product/{item.ProductSlug}")">@item.ProductName</a>
+                                    <div class="ol-meta">@VariantOptionService.FormatJson(item.VariantOptionsJson) · Qty @item.Quantity</div>
+                                    <div class="ol-meta">@Money.Format(item.UnitPrice) each</div>
+                                </div>
+                                <div class="ol-price">@Money.Format(item.LineTotal)</div>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <h3>Timeline</h3>
+                    <div class="timeline">
+                        @foreach (var entry in _order.History.OrderByDescending(h => h.CreatedAt))
+                        {
+                            <div class="tl-item">
+                                <b>@OrderFlow.Label(entry.Status)</b>
+                                <span>@Money.Date(entry.CreatedAt) · @entry.UpdatedBy</span>
+                                @if (!string.IsNullOrWhiteSpace(entry.Note))
+                                {
+                                    <p>@entry.Note</p>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <aside>
+                <div class="summary-card" style="position: static;">
+                    <h3>Order summary</h3>
+                    <div class="totals">
+                        <div class="row-line"><span>Subtotal</span><span>@Money.Format(_order.Subtotal)</span></div>
+                        <div class="row-line"><span>Delivery</span><span>@(_order.ShippingFee == 0 ? "Free" : Money.Format(_order.ShippingFee))</span></div>
+                        @if (_order.Discount > 0)
+                        {
+                            <div class="row-line"><span>Discount</span><span>−@Money.Format(_order.Discount)</span></div>
+                        }
+                        <div class="row-line grand"><span>Total</span><span>@Money.Format(_order.Total)</span></div>
+                    </div>
+                    <hr />
+                    <div class="info-grid">
+                        <div class="info-block">
+                            <span class="label">Payment</span>
+                            <span>@OrderFlow.PaymentLabel(_order.PaymentMethod)</span>
+                            <span class="chip @OrderFlow.PaymentChip(_order.PaymentStatus)" style="justify-self: start; margin-top: 4px;">@OrderFlow.PaymentLabel(_order.PaymentStatus)</span>
+                        </div>
+                        <div class="info-block">
+                            <span class="label">Delivery to</span>
+                            <span>@_order.RecipientName</span>
+                            <span>@_order.Phone</span>
+                        </div>
+                    </div>
+                    <div class="info-block" style="margin-top: 4px;">
+                        <span class="label">Address</span>
+                        <span>@_order.AddressLine, @_order.Area, @_order.City @_order.PostalCode</span>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_order.DeliveryCourier) || !string.IsNullOrWhiteSpace(_order.TrackingNumber))
+                    {
+                        <hr />
+                        <div class="info-grid">
+                            <div class="info-block">
+                                <span class="label">Courier</span>
+                                <span>@(_order.DeliveryCourier ?? "—")</span>
+                            </div>
+                            <div class="info-block">
+                                <span class="label">Tracking no.</span>
+                                <span>@(_order.TrackingNumber ?? "—")</span>
+                            </div>
+                            @if (_order.ExpectedDeliveryDate is not null)
+                            {
+                                <div class="info-block">
+                                    <span class="label">Expected</span>
+                                    <span>@Money.ShortDate(_order.ExpectedDeliveryDate.Value)</span>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(_order.CustomerNote))
+                    {
+                        <hr />
+                        <div class="info-block">
+                            <span class="label">Your note</span>
+                            <span>@_order.CustomerNote</span>
+                        </div>
+                    }
+
+                    <a class="btn btn-outline btn-block" href="/account/orders">All my orders</a>
+                </div>
+            </aside>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string Number { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "paid")] private int? Paid { get; set; }
+
+    [Inject] private CheckoutService Checkout { get; set; } = default!;
+    [Inject] private IHttpContextAccessor HttpCtx { get; set; } = default!;
+
+    private Order? _order;
+    private bool JustPlaced => Paid == 1;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var order = await Checkout.GetOrderAsync(Number);
+        if (order is null)
+            return;
+
+        var user = HttpCtx.HttpContext?.User;
+        var customerId = user is null ? null : AuthService.GetId(user);
+        var isAdmin = user?.IsInRole("Admin") == true;
+
+        if (isAdmin || (customerId is not null && order.CustomerId == customerId))
+            _order = order;
+    }
+
+    private static string ImageFor(OrderItem item) =>
+        string.IsNullOrWhiteSpace(item.ImageUrl) ? "/images/placeholder.svg" : "/" + item.ImageUrl.TrimStart('/');
+}

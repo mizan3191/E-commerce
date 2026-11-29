@@ -1,0 +1,141 @@
+﻿@inherits LayoutComponentBase
+@inject CartService Cart
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Nav
+
+@code {
+    private List<Category> _categories = [];
+    private string _path = "/";
+    private bool _signedIn;
+    private string _userName = "";
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _categories = await db.Categories
+            .Where(c => c.IsActive)
+            .OrderBy(c => c.SortOrder)
+            .ToListAsync();
+
+        _path = new Uri(Nav.Uri).AbsolutePath;
+
+        if (AuthState is not null)
+        {
+            var state = await AuthState;
+            _signedIn = state.User.Identity?.IsAuthenticated == true;
+            _userName = state.User.Identity?.Name ?? "";
+        }
+    }
+
+    private string Initials => string.IsNullOrWhiteSpace(_userName)
+        ? "?"
+        : string.Concat(_userName.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Take(2).Select(p => char.ToUpperInvariant(p[0])));
+
+    private int CartCount => Cart.TotalQuantity;
+}
+
+<div class="announce">
+    Complimentary delivery on orders over <b>৳3,000</b> · Cash on delivery available nationwide
+</div>
+
+<header class="site-header">
+    <div class="container header-inner">
+        <a class="brand" href="/">
+            <span class="brand-mark">N</span>
+            <span>Novera</span>
+            <small>Est. 2026</small>
+        </a>
+
+        <nav class="nav-links">
+            <NavLink href="/" Match="NavLinkMatch.All">Home</NavLink>
+            <NavLink href="shop" Match="NavLinkMatch.Prefix">Shop</NavLink>
+            @foreach (var category in _categories.Take(3))
+            {
+                <NavLink href="@($"shop?category={category.Slug}")">@category.Name</NavLink>
+            }
+        </nav>
+
+        <form class="header-search" action="/shop" method="get">
+            <div class="search-box">
+                <input type="search" name="q" placeholder="Search clothing, tech, accessories…" aria-label="Search products" />
+                <button type="submit" aria-label="Search">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+                </button>
+            </div>
+        </form>
+
+        <div class="header-actions">
+            @if (_signedIn)
+            {
+                <a class="user-pill" href="/account/orders" title="My orders">
+                    <span class="avatar">@Initials</span>
+                    <span class="user-name">@_userName.Split(' ')[0]</span>
+                </a>
+            }
+            else
+            {
+                <a class="icon-btn" href="/login" title="Sign in" aria-label="Sign in">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4" /><path d="M4.5 20c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5" /></svg>
+                </a>
+            }
+
+            <a class="icon-btn" href="/cart" title="Shopping bag" aria-label="Shopping bag">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 8h12l-1 12H7L6 8Z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></svg>
+                @if (CartCount > 0)
+                {
+                    <span class="cart-badge">@CartCount</span>
+                }
+            </a>
+        </div>
+    </div>
+</header>
+
+<main>
+    @Body
+</main>
+
+<footer class="site-footer">
+    <div class="container">
+        <div class="footer-grid">
+            <div>
+                <div class="footer-brand">Novera</div>
+                <p style="margin-top: 10px; max-width: 32ch;">
+                    Thoughtfully selected clothing, technology and everyday essentials. Quality products, honest pricing and delivery across Bangladesh.
+                </p>
+            </div>
+            <div>
+                <h4>Shop</h4>
+                @foreach (var category in _categories)
+                {
+                    <a href="@($"shop?category={category.Slug}")">@category.Name</a>
+                }
+            </div>
+            <div>
+                <h4>Support</h4>
+                <a href="/account/orders">Track my order</a>
+                <a href="/cart">My bag</a>
+                <a href="/login">Sign in</a>
+                <a href="/admin/login">Store admin</a>
+            </div>
+            <div>
+                <h4>Contact</h4>
+                <p>+880 1700 000000</p>
+                <p>support@novera.shop</p>
+                <p>Dhanmondi, Dhaka 1209</p>
+            </div>
+        </div>
+        <div class="footer-bottom">
+            <span>© 2026 Novera. All rights reserved.</span>
+            <span>bKash · SSLCommerz · Nagad · Cash on delivery</span>
+        </div>
+    </div>
+</footer>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Something went wrong on this page.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">✕</span>
+</div>

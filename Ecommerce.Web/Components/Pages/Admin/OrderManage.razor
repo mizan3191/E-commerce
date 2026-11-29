@@ -1,0 +1,318 @@
+@page "/admin/orders/{Id:int}"
+@layout AdminLayout
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>@(_order?.OrderNumber ?? "Order") · Novera admin</PageTitle>
+
+@if (_order is null)
+{
+    <div class="panel">
+        <h3>Order not found</h3>
+        <p class="muted">This order does not exist.</p>
+        <a class="btn btn-outline btn-sm" href="/admin/orders">← Back to orders</a>
+    </div>
+}
+else
+{
+    <div class="page-head" style="margin-bottom: 20px;">
+        <div>
+            <span class="eyebrow">Order</span>
+            <h1>@_order.OrderNumber</h1>
+            <p>@Money.Date(_order.CreatedAt) · @_order.Items.Sum(i => i.Quantity) item(s) · @Money.Format(_order.Total)</p>
+        </div>
+        <div style="display: grid; gap: 8px; justify-items: end;">
+            <div class="row">
+                <span class="chip @OrderFlow.ChipClass(_order.Status)"><span class="dot"></span>@OrderFlow.Label(_order.Status)</span>
+                <span class="chip @OrderFlow.PaymentChip(_order.PaymentStatus)">@OrderFlow.PaymentLabel(_order.PaymentStatus)</span>
+            </div>
+            <div class="row">
+                <a class="btn btn-ghost btn-sm" href="@($"/order/{_order.OrderNumber}")" target="_blank">Customer view ↗</a>
+                <a class="btn btn-outline btn-sm" href="/admin/orders">← Orders</a>
+            </div>
+        </div>
+    </div>
+
+    @if (_error is not null)
+    {
+        <div class="form-error" style="margin-bottom: 16px;">@_error</div>
+    }
+
+    <div class="admin-grid-2">
+        <div>
+            <div class="panel">
+                <h3>Items</h3>
+                <div style="overflow-x: auto;">
+                    <table class="admin-table">
+                        <thead>
+                            <tr>
+                                <th>Product</th>
+                                <th>Variant</th>
+                                <th>SKU</th>
+                                <th>Qty</th>
+                                <th>Unit</th>
+                                <th>Line total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in _order.Items)
+                            {
+                                <tr>
+                                    <td><b>@item.ProductName</b></td>
+                                    <td>@VariantOptionService.FormatJson(item.VariantOptionsJson)</td>
+                                    <td class="muted" style="font-size: .76rem;">@item.Sku</td>
+                                    <td>@item.Quantity</td>
+                                    <td>@Money.Format(item.UnitPrice)</td>
+                                    <td><b>@Money.Format(item.LineTotal)</b></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="panel">
+                <h3>Update delivery & status</h3>
+                <EditForm Model="Form" FormName="admin-order-status" OnSubmit="SaveAsync" method="post">
+                    <div class="form-grid">
+                        <div class="field">
+                            <label>Status</label>
+                            <InputSelect class="input" @bind-Value="Form.Status">
+                                @foreach (var status in Enum.GetValues<OrderStatus>())
+                                {
+                                    <option value="@status">@OrderFlow.Label(status)</option>
+                                }
+                            </InputSelect>
+                        </div>
+                        <div class="field">
+                            <label>Expected delivery date</label>
+                            <InputDate class="input" @bind-Value="Form.ExpectedDate" />
+                        </div>
+                        <div class="field">
+                            <label>Courier / delivery person</label>
+                            <InputText class="input" @bind-Value="Form.Courier" placeholder="Pathao · Rakib (01711-…)" />
+                        </div>
+                        <div class="field">
+                            <label>Tracking number</label>
+                            <InputText class="input" @bind-Value="Form.Tracking" placeholder="PTH-0098123" />
+                        </div>
+                        <div class="field span-2">
+                            <label>Note for the customer timeline</label>
+                            <InputTextArea class="input" @bind-Value="Form.Note" rows="2" placeholder="Handed to courier, will reach Dhanmondi by tomorrow." />
+                        </div>
+                    </div>
+
+                    <div class="row" style="justify-content: space-between; margin-top: 16px; flex-wrap: wrap; gap: 12px;">
+                        <label class="row" style="gap: 8px; font-size: .86rem;">
+                            <InputCheckbox @bind-Value="Form.MarkPaid" /> Payment received
+                            <span class="muted" style="font-size: .78rem;">(records it as paid)</span>
+                        </label>
+                        <button class="btn btn-primary" type="submit">Save update</button>
+                    </div>
+                </EditForm>
+            </div>
+
+            <div class="panel">
+                <h3>Timeline</h3>
+                <div class="timeline">
+                    @foreach (var entry in _order.History.OrderByDescending(h => h.CreatedAt))
+                    {
+                        <div class="tl-item">
+                            <b>@OrderFlow.Label(entry.Status) <span class="chip @OrderFlow.ChipClass(entry.Status)" style="margin-left: 6px;">@OrderFlow.Description(entry.Status)</span></b>
+                            <span>@Money.Date(entry.CreatedAt) · by @entry.UpdatedBy</span>
+                            @if (!string.IsNullOrWhiteSpace(entry.Note))
+                            {
+                                <p>@entry.Note</p>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <aside>
+            <div class="panel">
+                <h3>Customer</h3>
+                @if (_order.Customer is not null)
+                {
+                    <div style="display: grid; gap: 2px; margin-bottom: 10px;">
+                        <b>@_order.Customer.FullName</b>
+                        <span class="muted" style="font-size: .8rem;">@_order.Customer.Email</span>
+                        <span class="muted" style="font-size: .78rem;">Customer since @Money.ShortDate(_order.Customer.CreatedAt)</span>
+                    </div>
+                }
+                <div class="info-block">
+                    <span class="label">Deliver to</span>
+                    <span>@_order.RecipientName</span>
+                    <span>@_order.Phone · @_order.Email</span>
+                    <span>@_order.AddressLine, @_order.Area, @_order.City @_order.PostalCode</span>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_order.CustomerNote))
+                {
+                    <div class="info-block" style="margin-top: 10px;">
+                        <span class="label">Customer note</span>
+                        <span>@_order.CustomerNote</span>
+                    </div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_order.DeliveryCourier) || !string.IsNullOrWhiteSpace(_order.TrackingNumber))
+                {
+                    <div class="info-block" style="margin-top: 10px;">
+                        <span class="label">Courier</span>
+                        <span>@(_order.DeliveryCourier ?? "—")</span>
+                        <span>Tracking: @(_order.TrackingNumber ?? "—")</span>
+                        @if (_order.ExpectedDeliveryDate is not null)
+                        {
+                            <span>Expected: @Money.ShortDate(_order.ExpectedDeliveryDate.Value)</span>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="panel">
+                <h3>Payment</h3>
+                <div class="totals">
+                    <div class="row-line"><span>Subtotal</span><span>@Money.Format(_order.Subtotal)</span></div>
+                    <div class="row-line"><span>Delivery</span><span>@(_order.ShippingFee == 0 ? "Free" : Money.Format(_order.ShippingFee))</span></div>
+                    @if (_order.Discount > 0)
+                    {
+                        <div class="row-line"><span>Discount</span><span>−@Money.Format(_order.Discount)</span></div>
+                    }
+                    <div class="row-line grand"><span>Total</span><span>@Money.Format(_order.Total)</span></div>
+                </div>
+                <div class="info-block" style="margin-top: 12px;">
+                    <span class="label">Method</span>
+                    <span>@OrderFlow.PaymentLabel(_order.PaymentMethod)</span>
+                </div>
+                @if (_order.Transactions.Count > 0)
+                {
+                    <div style="margin-top: 12px; display: grid; gap: 8px;">
+                        @foreach (var tx in _order.Transactions.OrderByDescending(t => t.CreatedAt))
+                        {
+                            <div class="row" style="justify-content: space-between; font-size: .78rem;">
+                                <span>@tx.Provider · @tx.Status</span>
+                                <span class="muted">@Money.ShortDate(tx.CreatedAt)</span>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(tx.ProviderTransactionId))
+                            {
+                                <span class="muted" style="font-size: .72rem;">Ref: @tx.ProviderTransactionId</span>
+                            }
+                        }
+                    </div>
+                }
+            </div>
+        </aside>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    [Inject] private AppDbContext Db { get; set; } = default!;
+    [Inject] private CheckoutService Checkout { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private IHttpContextAccessor HttpCtx { get; set; } = default!;
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+    [SupplyParameterFromForm(FormName = "admin-order-status")] private StatusForm Form { get; set; } = new();
+
+    private Order? _order;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var isPost = HttpCtx.HttpContext is { } ctx && HttpMethods.IsPost(ctx.Request.Method);
+
+        _order = await Db.Orders
+            .Include(o => o.Customer)
+            .Include(o => o.Items)
+            .Include(o => o.History)
+            .Include(o => o.Transactions)
+            .FirstOrDefaultAsync(o => o.Id == Id);
+
+        if (_order is null)
+            return;
+
+        _order.History = _order.History.OrderBy(h => h.CreatedAt).ToList();
+
+        if (!isPost)
+        {
+            Form = new StatusForm
+            {
+                Status = _order.Status,
+                Courier = _order.DeliveryCourier,
+                Tracking = _order.TrackingNumber,
+                ExpectedDate = _order.ExpectedDeliveryDate,
+                Note = "",
+                MarkPaid = false
+            };
+        }
+    }
+
+    private async Task SaveAsync(EditContext context)
+    {
+        if (_order is null)
+            return;
+
+        _order.DeliveryCourier = string.IsNullOrWhiteSpace(Form.Courier) ? null : Form.Courier.Trim();
+        _order.TrackingNumber = string.IsNullOrWhiteSpace(Form.Tracking) ? null : Form.Tracking.Trim();
+        _order.ExpectedDeliveryDate = Form.ExpectedDate;
+
+        if (Form.MarkPaid && _order.PaymentStatus != PaymentStatus.Paid)
+        {
+            _order.PaymentStatus = PaymentStatus.Paid;
+            _order.Transactions.Add(new PaymentTransaction
+            {
+                OrderId = _order.Id,
+                Provider = _order.PaymentMethod == PaymentMethod.Cod ? PaymentMethod.Cod : _order.PaymentMethod,
+                Amount = _order.Total,
+                Status = TransactionStatus.Completed,
+                ProviderTransactionId = $"MANUAL-{DateTime.UtcNow:yyyyMMddHHmmss}",
+                Reference = _order.OrderNumber,
+                CompletedAt = DateTime.UtcNow
+            });
+        }
+
+        var adminName = await AdminNameAsync();
+        var note = string.IsNullOrWhiteSpace(Form.Note) ? null : Form.Note.Trim();
+
+        if (Form.Status != _order.Status || note is not null)
+        {
+            try
+            {
+                await Checkout.AddStatusAsync(_order, Form.Status, note, adminName);
+            }
+            catch (InvalidOperationException ex)
+            {
+                _error = ex.Message;
+                return;
+            }
+        }
+        else
+        {
+            await Db.SaveChangesAsync();
+        }
+
+        Nav.NavigateTo($"/admin/orders/{Id}", forceLoad: true);
+    }
+
+    private async Task<string> AdminNameAsync()
+    {
+        if (AuthState is not null)
+        {
+            var state = await AuthState;
+            var name = state.User.Identity?.Name;
+            if (!string.IsNullOrWhiteSpace(name))
+                return name;
+        }
+        return "Store admin";
+    }
+
+    private sealed class StatusForm
+    {
+        public OrderStatus Status { get; set; }
+        public string? Courier { get; set; }
+        public string? Tracking { get; set; }
+        public DateTime? ExpectedDate { get; set; }
+        public string? Note { get; set; }
+        public bool MarkPaid { get; set; }
+    }
+}

@@ -1,0 +1,13 @@
+@inject NavigationManager Nav
+
+@code {
+    protected override void OnInitialized()
+    {
+        var uri = new Uri(Nav.Uri);
+        var path = uri.AbsolutePath;
+        var loginUrl = path.StartsWith("/admin", StringComparison.OrdinalIgnoreCase)
+            ? $"/admin/login?returnUrl={Uri.EscapeDataString(path + uri.Query)}"
+            : $"/login?returnUrl={Uri.EscapeDataString(path + uri.Query)}";
+        Nav.NavigateTo(loginUrl, forceLoad: true);
+    }
+}

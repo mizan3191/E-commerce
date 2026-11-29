@@ -1,0 +1,806 @@
+@page "/admin/products/new"
+@page "/admin/products/{Id:int}"
+@layout AdminLayout
+@attribute [Authorize(Roles = "Admin")]
+@using System.ComponentModel.DataAnnotations
+
+<PageTitle>@(IsNew ? "New product" : "Edit product") · Novera admin</PageTitle>
+
+<div class="page-head" style="margin-bottom: 20px;">
+    <div>
+        <span class="eyebrow">Catalog</span>
+        <h1>@(IsNew ? "New product" : _product?.Name ?? "Product")</h1>
+        <p>@(IsNew ? "Add a product using the attributes defined for its category." : $"Editing {_variants.Count} dynamic variants")</p>
+    </div>
+    <div class="row">
+        @if (!IsNew && _product is not null)
+        {
+            <a class="btn btn-ghost btn-sm" href="@($"/product/{_product.Slug}")" target="_blank">View on storefront ↗</a>
+        }
+        <a class="btn btn-outline btn-sm" href="/admin/products">← Back to products</a>
+    </div>
+</div>
+
+@if (_message is not null)
+{
+    <div class="form-success" style="margin-bottom: 16px;">@_message</div>
+}
+@if (_error is not null)
+{
+    <div class="form-error" style="margin-bottom: 16px;">@_error</div>
+}
+
+<EditForm Model="Input" FormName="admin-product" OnValidSubmit="SaveAsync" method="post">
+    <DataAnnotationsValidator />
+    <div class="panel">
+        <h3>Product details</h3>
+        <div class="form-grid">
+            <div class="field">
+                <label>Product name</label>
+                <InputText class="input" @bind-Value="Input.Name" placeholder="Sculpted Linen Dress" />
+                <ValidationMessage For="() => Input.Name" />
+            </div>
+            <div class="field">
+                <label>URL slug <span class="muted">(blank = auto)</span></label>
+                <InputText class="input" @bind-Value="Input.Slug" placeholder="sculpted-linen-dress" />
+            </div>
+            <div class="field">
+                <label>Category</label>
+                <select class="input" name="Input.CategoryId" value="@Input.CategoryId" @onchange="OnCategoryChanged">
+                    <option value="0">Select category…</option>
+                    @foreach (var category in _categories)
+                    {
+                        <option value="@category.Id">@category.Name</option>
+                    }
+                </select>
+                <ValidationMessage For="() => Input.CategoryId" />
+            </div>
+            <div class="field">
+                <label>Brand</label>
+                <InputText class="input" @bind-Value="Input.Brand" placeholder="Novera" />
+            </div>
+            <div class="field">
+                <label>Base price (৳)</label>
+                <InputNumber class="input" @bind-Value="Input.BasePrice" />
+                <ValidationMessage For="() => Input.BasePrice" />
+            </div>
+            <div class="field">
+                <label>Compare-at price (৳) <span class="muted">(optional)</span></label>
+                <InputNumber class="input" @bind-Value="Input.CompareAtPrice" />
+            </div>
+            <div class="field span-2">
+                <label>Short description</label>
+                <InputText class="input" @bind-Value="Input.ShortDescription" placeholder="One line shown on product cards" />
+            </div>
+            <div class="field span-2">
+                <label>Full description</label>
+                <InputTextArea class="input" @bind-Value="Input.Description" rows="5" placeholder="Materials, fit, care, model details…" />
+            </div>
+            <div class="field span-2">
+                <label>Primary image URL</label>
+                <InputText class="input" @bind-Value="Input.ImageUrl" placeholder="/images/products/sculpted-linen-dress.jpg" />
+            </div>
+        </div>
+
+        <div style="display: flex; gap: 22px; flex-wrap: wrap; margin-top: 16px;">
+            <label class="row" style="gap: 8px; font-size: .86rem;">
+                <InputCheckbox @bind-Value="Input.IsActive" /> Published
+            </label>
+            <label class="row" style="gap: 8px; font-size: .86rem;">
+                <InputCheckbox @bind-Value="Input.IsFeatured" /> Featured
+            </label>
+            <label class="row" style="gap: 8px; font-size: .86rem;">
+                <InputCheckbox @bind-Value="Input.IsNewArrival" /> New arrival
+            </label>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>Variant options</h3>
+        <p class="muted" style="font-size: .82rem; margin-bottom: 14px;">
+            These fields come from the selected category. Enter comma-separated values; every combination becomes a variant.
+            For colour fields, use <code>Name:#hex</code>. Existing matching variants keep their price and stock.
+        </p>
+        @if (Input.VariantAttributes.Count == 0)
+        {
+            <p class="muted" style="font-size: .85rem;">Select a category with variant attributes to build options.</p>
+        }
+        else
+        {
+            <div class="form-grid">
+                @foreach (var variantAttribute in Input.VariantAttributes)
+                {
+                    <div class="field">
+                        <label>@variantAttribute.Name @(variantAttribute.IsRequired ? "" : "(optional)")</label>
+                        <InputTextArea class="input" @bind-Value="variantAttribute.Values" rows="3"
+                                       placeholder="@PlaceholderFor(variantAttribute.Key, variantAttribute.InputType)" />
+                    </div>
+                }
+                <div class="field">
+                    <label>Initial stock per new variant</label>
+                    <InputNumber class="input" @bind-Value="Input.DefaultStock" />
+                </div>
+                <div class="field">
+                    <label>New variant price (৳) <span class="muted">(0 = base price)</span></label>
+                    <InputNumber class="input" @bind-Value="Input.VariantPrice" />
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (Input.Specifications.Count > 0)
+    {
+        <div class="panel">
+            <h3>Specifications</h3>
+            <p class="muted" style="font-size: .82rem; margin-bottom: 14px;">Product-level details shown in the specification table.</p>
+            <div class="form-grid">
+                @foreach (var specification in Input.Specifications)
+                {
+                    <div class="field">
+                        <label>@specification.Name @(specification.IsRequired ? "" : "(optional)")</label>
+                        <InputText class="input" @bind-Value="specification.Values" placeholder="@PlaceholderFor(specification.Key, specification.InputType)" />
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    <div class="row" style="justify-content: flex-end; gap: 10px;">
+        <a class="btn btn-ghost" href="/admin/products">Cancel</a>
+        <button class="btn btn-primary" type="submit">@(IsNew ? "Create product & variants" : "Save product & apply variants")</button>
+    </div>
+</EditForm>
+
+@if (!IsNew && _product is not null)
+{
+    <div class="panel">
+        <div class="row" style="justify-content: space-between; margin-bottom: 12px;">
+            <h3 style="margin: 0;">Variant inventory</h3>
+            <span class="muted" style="font-size: .78rem;">@_variants.Sum(v => v.StockQuantity) units across @_variants.Count variants</span>
+        </div>
+
+        <EditForm Model="SaveInput" FormName="admin-variant-save" OnSubmit="SaveVariantsAsync" method="post">
+            <input type="hidden" name="SaveInput.Sentinel" value="1" />
+            <div style="overflow-x: auto;">
+                <table class="admin-table">
+                    <thead>
+                        <tr>
+                            <th>Options</th>
+                            <th>SKU</th>
+                            <th style="width: 120px;">Price (৳)</th>
+                            <th style="width: 110px;">Stock</th>
+                            <th>Active</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var variant in _variants)
+                        {
+                            <tr>
+                                <td>@VariantOptionService.Format(VariantOptionService.FromVariant(variant))</td>
+                                <td class="muted" style="font-size: .76rem;">@variant.Sku</td>
+                                <td><input class="input" style="min-height: 34px; padding: 0 8px;" type="number" min="0.01" step="0.01" name="price-@variant.Id" value="@variant.Price" /></td>
+                                <td><input class="input" style="min-height: 34px; padding: 0 8px;" type="number" min="0" step="1" name="stock-@variant.Id" value="@variant.StockQuantity" /></td>
+                                <td><input type="checkbox" name="active-@variant.Id" value="1" checked="@variant.IsActive" /></td>
+                            </tr>
+                        }
+                        @if (_variants.Count == 0)
+                        {
+                            <tr><td colspan="5" class="muted">No variants yet. Add option values above and save.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="row" style="justify-content: flex-end; margin-top: 14px;">
+                <button class="btn btn-primary btn-sm" type="submit">Save variant inventory</button>
+            </div>
+        </EditForm>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    [Inject] private AppDbContext Db { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private IHttpContextAccessor HttpCtx { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "admin-product")] private ProductInput Input { get; set; } = new();
+    [SupplyParameterFromForm(FormName = "admin-variant-save")] private VariantSaveInput SaveInput { get; set; } = new();
+
+    private List<Category> _categories = [];
+    private Product? _product;
+    private List<ProductVariant> _variants = [];
+    private string? _message;
+    private string? _error;
+
+    private bool IsNew => Id == 0;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var isPost = HttpCtx.HttpContext is { } ctx && HttpMethods.IsPost(ctx.Request.Method);
+        _categories = await Db.Categories.OrderBy(c => c.SortOrder).ToListAsync();
+
+        if (IsNew)
+        {
+            if (!isPost)
+            {
+                Input = new ProductInput { CategoryId = _categories.FirstOrDefault()?.Id ?? 0 };
+                await LoadAttributeInputsAsync(Input.CategoryId);
+            }
+            else if (Input.VariantAttributes.Count == 0 && Input.Specifications.Count == 0)
+            {
+                await LoadAttributeInputsAsync(Input.CategoryId);
+            }
+            return;
+        }
+
+        _product = await Db.Products
+            .IncludeCatalogDetails()
+            .FirstOrDefaultAsync(p => p.Id == Id);
+
+        if (_product is null)
+            return;
+
+        _variants = _product.Variants.OrderBy(v => v.OptionKey).ToList();
+
+        if (!isPost)
+        {
+            Input = new ProductInput
+            {
+                Name = _product.Name,
+                Slug = _product.Slug,
+                CategoryId = _product.CategoryId,
+                Brand = _product.Brand ?? "",
+                BasePrice = _product.BasePrice,
+                CompareAtPrice = _product.CompareAtPrice,
+                ShortDescription = _product.ShortDescription ?? "",
+                Description = _product.Description ?? "",
+                ImageUrl = _product.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault() ?? "",
+                IsActive = _product.IsActive,
+                IsFeatured = _product.IsFeatured,
+                IsNewArrival = _product.IsNewArrival
+            };
+            await LoadAttributeInputsAsync(_product.CategoryId, _product);
+        }
+    }
+
+    private async Task OnCategoryChanged(ChangeEventArgs args)
+    {
+        Input.CategoryId = int.TryParse(args.Value?.ToString(), out var categoryId) ? categoryId : 0;
+        await LoadAttributeInputsAsync(Input.CategoryId);
+    }
+
+    private async Task LoadAttributeInputsAsync(int categoryId, Product? product = null)
+    {
+        var mappings = await Db.CategoryAttributes
+            .Include(x => x.Definition)
+            .Where(x => x.CategoryId == categoryId && x.Definition!.IsActive)
+            .OrderBy(x => x.SortOrder)
+            .ToListAsync();
+
+        Input.VariantAttributes = mappings.Where(x => x.IsVariantOption)
+            .Select(x => BuildAttributeInput(x, product, isVariant: true)).ToList();
+        Input.Specifications = mappings.Where(x => !x.IsVariantOption)
+            .Select(x => BuildAttributeInput(x, product, isVariant: false)).ToList();
+    }
+
+    private static DynamicAttributeInput BuildAttributeInput(CategoryAttribute mapping, Product? product, bool isVariant)
+    {
+        var definition = mapping.Definition!;
+        var values = isVariant
+            ? product?.Variants
+                .SelectMany(v => v.Options)
+                .Where(o => o.AttributeDefinitionId == definition.Id)
+                .GroupBy(o => o.Value, StringComparer.OrdinalIgnoreCase)
+                .Select(g => definition.InputType == AttributeInputType.Color
+                    ? $"{g.Key}:{g.First().ColorHex ?? "#111827"}"
+                    : g.Key)
+                .ToList() ?? []
+            : product?.AttributeValues
+                .Where(x => x.AttributeDefinitionId == definition.Id)
+                .Select(x => x.Value)
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .ToList() ?? [];
+
+        if (values.Count == 0)
+            values = DefaultValues(definition.Key);
+
+        return new DynamicAttributeInput
+        {
+            DefinitionId = definition.Id,
+            Name = definition.Name,
+            Key = definition.Key,
+            InputType = definition.InputType,
+            IsRequired = mapping.IsRequired,
+            Values = string.Join(", ", values)
+        };
+    }
+
+    private async Task SaveAsync(EditContext context)
+    {
+        _error = null;
+        _message = null;
+
+        var mappings = await Db.CategoryAttributes
+            .Include(x => x.Definition)
+            .Where(x => x.CategoryId == Input.CategoryId && x.Definition!.IsActive)
+            .OrderBy(x => x.SortOrder)
+            .ToListAsync();
+
+        Input.VariantAttributes = mappings.Where(x => x.IsVariantOption)
+            .Select(x => PostedAttribute(x, Input.VariantAttributes)).ToList();
+        Input.Specifications = mappings.Where(x => !x.IsVariantOption)
+            .Select(x => PostedAttribute(x, Input.Specifications)).ToList();
+
+        var combinations = BuildCombinations(Input.VariantAttributes);
+        if (combinations is null || combinations.Count == 0)
+            return;
+        if (combinations.Count > 200)
+        {
+            _error = "This selection creates too many variants. Reduce the option values to 200 combinations or fewer.";
+            return;
+        }
+
+        var keys = combinations.Select(combo => BuildKey(Input.VariantAttributes, combo)).ToList();
+        if (keys.Any(key => key.Length > 500))
+        {
+            _error = "The selected option values create a key that is too long. Use shorter values.";
+            return;
+        }
+
+        await using var transaction = await Db.Database.BeginTransactionAsync();
+        try
+        {
+            var slug = Slugify(string.IsNullOrWhiteSpace(Input.Slug) ? Input.Name : Input.Slug);
+            Product product;
+
+            if (IsNew)
+            {
+                product = new Product
+                {
+                    Name = Input.Name.Trim(),
+                    Slug = await UniqueSlugAsync(slug, 0),
+                    CategoryId = Input.CategoryId,
+                    Brand = TrimOrNull(Input.Brand),
+                    BasePrice = Input.BasePrice,
+                    CompareAtPrice = Input.CompareAtPrice,
+                    ShortDescription = TrimOrNull(Input.ShortDescription),
+                    Description = TrimOrNull(Input.Description),
+                    IsActive = Input.IsActive,
+                    IsFeatured = Input.IsFeatured,
+                    IsNewArrival = Input.IsNewArrival
+                };
+                Db.Products.Add(product);
+                await Db.SaveChangesAsync();
+
+                if (!string.IsNullOrWhiteSpace(Input.ImageUrl))
+                {
+                    Db.ProductImages.Add(new ProductImage
+                    {
+                        ProductId = product.Id,
+                        Url = Input.ImageUrl.Trim(),
+                        AltText = product.Name
+                    });
+                }
+            }
+            else
+            {
+                product = _product ?? throw new InvalidOperationException("Product not found.");
+                product.Name = Input.Name.Trim();
+                product.Slug = await UniqueSlugAsync(slug, product.Id);
+                product.CategoryId = Input.CategoryId;
+                product.Brand = TrimOrNull(Input.Brand);
+                product.BasePrice = Input.BasePrice;
+                product.CompareAtPrice = Input.CompareAtPrice;
+                product.ShortDescription = TrimOrNull(Input.ShortDescription);
+                product.Description = TrimOrNull(Input.Description);
+                product.IsActive = Input.IsActive;
+                product.IsFeatured = Input.IsFeatured;
+                product.IsNewArrival = Input.IsNewArrival;
+
+                var image = product.Images.OrderBy(i => i.SortOrder).FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(Input.ImageUrl))
+                {
+                    if (image is null)
+                    {
+                        Db.ProductImages.Add(new ProductImage
+                        {
+                            ProductId = product.Id,
+                            Url = Input.ImageUrl.Trim(),
+                            AltText = product.Name
+                        });
+                    }
+                    else
+                    {
+                        image.Url = Input.ImageUrl.Trim();
+                    }
+                }
+            }
+
+            SyncSpecifications(product, Input.Specifications);
+            product.Fabric = Input.Specifications.FirstOrDefault(x => x.Key == "fabric")?.Values;
+
+            var result = await ApplyVariantsAsync(product, Input.VariantAttributes, combinations, keys);
+            await Db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            if (IsNew)
+            {
+                Nav.NavigateTo($"/admin/products/{product.Id}?created=1", forceLoad: true);
+                return;
+            }
+
+            _product = product;
+            _variants = product.Variants.OrderBy(v => v.OptionKey).ToList();
+            _message = $"Saved. {result.Created} created, {result.Updated} updated, {result.Deactivated} deactivated.";
+        }
+        catch (DbUpdateException)
+        {
+            _error = "The product could not be saved. Check that the slug and SKU values are unique.";
+        }
+    }
+
+    private static DynamicAttributeInput PostedAttribute(CategoryAttribute mapping, List<DynamicAttributeInput> posted)
+    {
+        var definition = mapping.Definition!;
+        var value = posted.FirstOrDefault(x => x.DefinitionId == definition.Id)?.Values ?? "";
+        if (string.IsNullOrWhiteSpace(value))
+            value = string.Join(", ", DefaultValues(definition.Key));
+
+        return new DynamicAttributeInput
+        {
+            DefinitionId = definition.Id,
+            Name = definition.Name,
+            Key = definition.Key,
+            InputType = definition.InputType,
+            IsRequired = mapping.IsRequired,
+            Values = value
+        };
+    }
+
+    private List<List<ParsedOptionValue>>? BuildCombinations(List<DynamicAttributeInput> attributes)
+    {
+        if (attributes.Count == 0)
+        {
+            _error = "This category has no variant attributes. Configure category attributes before adding variants.";
+            return null;
+        }
+
+        foreach (var attribute in attributes)
+        {
+            var values = ParseOptionValues(attribute);
+            if (attribute.IsRequired && values.Count == 0)
+            {
+                _error = $"Enter at least one value for {attribute.Name}.";
+                return null;
+            }
+            if (values.Any(x => x.Value.Length > 200))
+            {
+                _error = $"{attribute.Name} contains a value longer than 200 characters.";
+                return null;
+            }
+        }
+
+        var combinations = new List<List<ParsedOptionValue>> { new() };
+        foreach (var attribute in attributes)
+        {
+            var values = ParseOptionValues(attribute);
+            if (values.Count == 0)
+                values = [new ParsedOptionValue("Default", null)];
+
+            combinations = combinations
+                .SelectMany(existing => values.Select(value =>
+                {
+                    var next = existing.ToList();
+                    next.Add(value);
+                    return next;
+                }))
+                .Take(201)
+                .ToList();
+        }
+
+        return combinations;
+    }
+
+    private async Task<(int Created, int Updated, int Deactivated)> ApplyVariantsAsync(
+        Product product,
+        List<DynamicAttributeInput> attributes,
+        List<List<ParsedOptionValue>> combinations,
+        List<string> keys)
+    {
+        var existingByKey = product.Variants
+            .ToDictionary(v => v.OptionKey, StringComparer.OrdinalIgnoreCase);
+        var takenSkus = (await Db.ProductVariants.Select(v => v.Sku).ToListAsync())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var price = Input.VariantPrice > 0 ? Input.VariantPrice : product.BasePrice;
+        var created = 0;
+        var updated = 0;
+
+        for (var i = 0; i < combinations.Count; i++)
+        {
+            var snapshots = Snapshots(attributes, combinations[i]);
+            var key = keys[i];
+            if (!existingByKey.TryGetValue(key, out var variant))
+            {
+                variant = new ProductVariant
+                {
+                    ProductId = product.Id,
+                    OptionKey = key,
+                    Sku = UniqueSku(product.Id, snapshots, takenSkus),
+                    Price = price,
+                    StockQuantity = Math.Max(0, Input.DefaultStock),
+                    IsActive = true,
+                    Options = []
+                };
+                product.Variants.Add(variant);
+                existingByKey[key] = variant;
+                created++;
+            }
+            else
+            {
+                updated++;
+            }
+
+            SyncVariantOptions(variant, attributes, combinations[i]);
+        }
+
+        var generatedKeys = keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var deactivated = 0;
+        foreach (var variant in product.Variants.Where(v => !generatedKeys.Contains(v.OptionKey)))
+        {
+            if (variant.IsActive)
+            {
+                variant.IsActive = false;
+                deactivated++;
+            }
+        }
+
+        return (created, updated, deactivated);
+    }
+
+    private static void SyncVariantOptions(
+        ProductVariant variant,
+        List<DynamicAttributeInput> attributes,
+        List<ParsedOptionValue> values)
+    {
+        var allowedIds = attributes.Select(x => x.DefinitionId).ToHashSet();
+        variant.Options.RemoveAll(x => !allowedIds.Contains(x.AttributeDefinitionId));
+
+        for (var i = 0; i < attributes.Count; i++)
+        {
+            var attribute = attributes[i];
+            var option = variant.Options.FirstOrDefault(x => x.AttributeDefinitionId == attribute.DefinitionId);
+            if (option is null)
+            {
+                option = new ProductVariantOption
+                {
+                    VariantId = variant.Id,
+                    AttributeDefinitionId = attribute.DefinitionId
+                };
+                variant.Options.Add(option);
+            }
+
+            option.Value = values[i].Value;
+            option.ColorHex = attribute.InputType == AttributeInputType.Color ? values[i].ColorHex : null;
+        }
+    }
+
+    private static void SyncSpecifications(Product product, List<DynamicAttributeInput> specifications)
+    {
+        foreach (var specification in specifications)
+        {
+            var existing = product.AttributeValues
+                .FirstOrDefault(x => x.AttributeDefinitionId == specification.DefinitionId);
+
+            if (existing is null)
+            {
+                product.AttributeValues.Add(new ProductAttributeValue
+                {
+                    ProductId = product.Id,
+                    AttributeDefinitionId = specification.DefinitionId,
+                    Value = specification.Values.Trim()
+                });
+            }
+            else
+            {
+                existing.Value = specification.Values.Trim();
+            }
+        }
+    }
+
+    private async Task SaveVariantsAsync(EditContext context)
+    {
+        if (HttpCtx.HttpContext is not { } ctx || !ctx.Request.HasFormContentType)
+            return;
+
+        var form = await ctx.Request.ReadFormAsync();
+        var variants = await Db.ProductVariants.Where(v => v.ProductId == Id).ToListAsync();
+
+        foreach (var variant in variants)
+        {
+            if (decimal.TryParse(form[$"price-{variant.Id}"], out var price) && price > 0)
+                variant.Price = price;
+
+            if (int.TryParse(form[$"stock-{variant.Id}"], out var stock))
+                variant.StockQuantity = Math.Max(0, stock);
+
+            variant.IsActive = form[$"active-{variant.Id}"].Count > 0;
+        }
+
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo($"/admin/products/{Id}", forceLoad: true);
+    }
+
+    private async Task<string> UniqueSlugAsync(string slug, int productId)
+    {
+        var candidate = slug;
+        var n = 2;
+        while (await Db.Products.AnyAsync(p => p.Slug == candidate && p.Id != productId))
+            candidate = $"{slug}-{n++}";
+        return candidate;
+    }
+
+    private static List<VariantOptionSnapshot> Snapshots(
+        List<DynamicAttributeInput> attributes,
+        List<ParsedOptionValue> values) => attributes
+        .Select((attribute, index) => new VariantOptionSnapshot(
+            attribute.Key,
+            attribute.Name,
+            values[index].Value,
+            attribute.InputType == AttributeInputType.Color ? values[index].ColorHex : null))
+        .ToList();
+
+    private static string BuildKey(List<DynamicAttributeInput> attributes, List<ParsedOptionValue> values) =>
+        VariantOptionService.BuildOptionKey(Snapshots(attributes, values));
+
+    private static List<ParsedOptionValue> ParseOptionValues(DynamicAttributeInput attribute)
+    {
+        var palette = new[] { "#1f2a44", "#6d1a2b", "#111827", "#e8e2d4", "#4b5d4a", "#8a6d3b", "#2d3748", "#9aa5b1" };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<ParsedOptionValue>();
+        var index = 0;
+
+        foreach (var token in attribute.Values.Split([',', '\n', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string value;
+            string? hex = null;
+
+            if (attribute.InputType == AttributeInputType.Color)
+            {
+                var parts = token.Split(':', 2, StringSplitOptions.TrimEntries);
+                value = parts[0];
+                hex = parts.Length > 1 && IsHex(parts[1]) ? parts[1] : palette[index % palette.Length];
+            }
+            else
+            {
+                value = attribute.Key == "size" ? token.ToUpperInvariant() : token;
+            }
+
+            if (value.Length == 0 || !seen.Add(value))
+                continue;
+
+            result.Add(new ParsedOptionValue(value, hex));
+            index++;
+        }
+
+        return result;
+    }
+
+    private static string UniqueSku(
+        int productId,
+        List<VariantOptionSnapshot> options,
+        HashSet<string> takenSkus)
+    {
+        var suffix = string.Join("-", options.Select(x => Alpha3(x.Value)));
+        var root = $"NV-{productId:D3}-{suffix}";
+        var candidate = root;
+        var n = 2;
+        while (!takenSkus.Add(candidate))
+            candidate = $"{root}-{n++}";
+        return candidate.Length <= 80 ? candidate : candidate[..80];
+    }
+
+    private static List<string> DefaultValues(string key) => key switch
+    {
+        "size" => ["XS", "S", "M", "L", "XL"],
+        "color" => ["Navy:#1f2a44", "Maroon:#6d1a2b", "Black:#111827"],
+        "storage" => ["128GB", "256GB", "512GB"],
+        "warranty" => ["6 months", "12 months"],
+        "fabric" => ["Premium cotton blend"],
+        "material" => ["Premium materials"],
+        "fit" => ["Regular fit"],
+        "care" => ["Follow the care label"],
+        "model" => [""],
+        "connectivity" => ["Bluetooth"],
+        "power" => ["Rechargeable"],
+        _ => []
+    };
+
+    private static string PlaceholderFor(string key, AttributeInputType inputType) => inputType switch
+    {
+        AttributeInputType.Color => "Navy:#1f2a44, Maroon:#6d1a2b",
+        AttributeInputType.Number => "10, 20, 30",
+        AttributeInputType.Boolean => "Yes, No",
+        _ => key switch
+        {
+            "size" => "S, M, L, XL",
+            "storage" => "128GB, 256GB, 512GB",
+            "warranty" => "6 months, 12 months",
+            _ => "Value 1, Value 2"
+        }
+    };
+
+    private static bool IsHex(string value) =>
+        value.Length is 4 or 5 or 7 or 9
+        && value.StartsWith('#')
+        && value[1..].All(Uri.IsHexDigit);
+
+    private static string Slugify(string text)
+    {
+        var chars = text.Trim().ToLowerInvariant()
+            .Select(c => char.IsLetterOrDigit(c) ? c : '-')
+            .ToArray();
+        var slug = new string(chars);
+        while (slug.Contains("--")) slug = slug.Replace("--", "-");
+        return slug.Trim('-');
+    }
+
+    private static string Alpha3(string text)
+    {
+        var letters = new string(text.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+        return letters.Length >= 3 ? letters[..3] : letters.PadRight(3, 'X');
+    }
+
+    private static string? TrimOrNull(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private sealed record ParsedOptionValue(string Value, string? ColorHex);
+
+    private sealed class DynamicAttributeInput
+    {
+        public int DefinitionId { get; set; }
+        public string Name { get; set; } = "";
+        public string Key { get; set; } = "";
+        public AttributeInputType InputType { get; set; }
+        public bool IsRequired { get; set; }
+        public string Values { get; set; } = "";
+    }
+
+    private sealed class ProductInput
+    {
+        [Required(ErrorMessage = "Product name is required.")]
+        public string Name { get; set; } = "";
+        public string? Slug { get; set; }
+
+        [Range(1, int.MaxValue, ErrorMessage = "Choose a category.")]
+        public int CategoryId { get; set; }
+
+        public string? Brand { get; set; }
+
+        [Range(1, 10_000_000, ErrorMessage = "Enter a price greater than zero.")]
+        public decimal BasePrice { get; set; }
+
+        [Range(0, 10_000_000)]
+        public decimal? CompareAtPrice { get; set; }
+
+        public string? ShortDescription { get; set; }
+        public string? Description { get; set; }
+        public string? ImageUrl { get; set; }
+        public bool IsActive { get; set; } = true;
+        public bool IsFeatured { get; set; }
+        public bool IsNewArrival { get; set; } = true;
+        public List<DynamicAttributeInput> VariantAttributes { get; set; } = [];
+        public List<DynamicAttributeInput> Specifications { get; set; } = [];
+
+        [Range(0, 100_000)]
+        public int DefaultStock { get; set; } = 10;
+
+        [Range(0, 10_000_000)]
+        public decimal VariantPrice { get; set; }
+    }
+
+    private sealed class VariantSaveInput
+    {
+        public string? Sentinel { get; set; }
+    }
+}

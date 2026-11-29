@@ -1,0 +1,37 @@
+@page "/logout"
+@layout EmptyLayout
+@inject NavigationManager Nav
+@inject IHttpContextAccessor HttpCtx
+@inject Ecommerce.Web.Services.CartService Cart
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+
+<PageTitle>Sign out · Novera</PageTitle>
+
+<div class="pay-page">
+    <div class="pay-card" style="padding: 34px; display: grid; gap: 16px; text-align: center;">
+        <h1 style="font-family: var(--font-display); font-weight: 600; font-size: 1.6rem;">Sign out?</h1>
+        <p class="muted">Your bag will be cleared on this device. You can sign back in anytime.</p>
+        <EditForm Model="LogoutModel" FormName="logout" OnValidSubmit="SignOutAsync" method="post">
+            <button class="btn btn-primary btn-block" type="submit">Yes, sign me out</button>
+        </EditForm>
+        <a class="btn btn-ghost btn-block" href="/">Stay signed in</a>
+    </div>
+</div>
+
+@code {
+    private EmptyInput LogoutModel { get; } = new();
+
+    private async Task SignOutAsync()
+    {
+        if (HttpCtx.HttpContext is not null)
+        {
+            Cart.Clear();
+            await HttpCtx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        }
+
+        Nav.NavigateTo("/", forceLoad: true);
+    }
+
+    public sealed class EmptyInput { }
+}

@@ -1,0 +1,65 @@
+<a class="p-card" href="@($"/product/{Product.Slug}")">
+    <div class="p-media">
+        <img src="@ImageUrl" alt="@Product.Name" loading="lazy" />
+        <div class="p-badges">
+            @if (DiscountPercent > 0)
+            {
+                <span class="badge badge-sale">-@DiscountPercent%</span>
+            }
+            else if (Product.IsNewArrival)
+            {
+                <span class="badge badge-new">New</span>
+            }
+        </div>
+        @if (Colors.Count > 0)
+        {
+            <span class="p-wish" title="Available in @Colors.Count colours">@Colors.Count</span>
+        }
+    </div>
+    <div class="p-info">
+        <span class="p-cat">@(Product.Category?.Name ?? "Novera")</span>
+        <span class="p-name">@Product.Name</span>
+        <div class="p-colors">
+            @foreach (var color in Colors)
+            {
+                <span class="p-color-dot" style="background:@color.Hex" title="@color.Name"></span>
+            }
+        </div>
+        <div class="p-price">
+            <b>@PriceText</b>
+            @if (Product.CompareAtPrice is not null && Product.CompareAtPrice > MinPrice)
+            {
+                <s>@Money.Format(Product.CompareAtPrice.Value)</s>
+            }
+        </div>
+    </div>
+</a>
+
+@code {
+    [Parameter, EditorRequired] public Product Product { get; set; } = default!;
+
+    private List<ProductVariant> ActiveVariants => Product.Variants.Where(v => v.IsActive).ToList();
+
+    private decimal MinPrice => ActiveVariants.Count == 0 ? Product.BasePrice : ActiveVariants.Min(v => v.Price);
+
+    private decimal MaxPrice => ActiveVariants.Count == 0 ? Product.BasePrice : ActiveVariants.Max(v => v.Price);
+
+    private string PriceText => MinPrice == MaxPrice ? Money.Format(MinPrice) : $"{Money.Format(MinPrice)} – {Money.Format(MaxPrice)}";
+
+    private List<(string Name, string Hex)> Colors => ActiveVariants
+        .SelectMany(v => v.Options)
+        .Where(o => o.Definition?.Key == "color")
+        .GroupBy(o => o.Value, StringComparer.OrdinalIgnoreCase)
+        .Select(g => (g.Key, g.First().ColorHex ?? "#111827"))
+        .Take(5)
+        .ToList();
+
+    private int DiscountPercent => Product.CompareAtPrice is { } compare && compare > MinPrice
+        ? (int)Math.Round((compare - MinPrice) / compare * 100)
+        : 0;
+
+    private string ImageUrl => Product.Images
+        .OrderBy(i => i.SortOrder)
+        .Select(i => i.Url)
+        .FirstOrDefault() is { } url ? "/" + url.TrimStart('/') : "/images/placeholder.svg";
+}

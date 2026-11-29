@@ -1,0 +1,171 @@
+﻿@page "/"
+@using Ecommerce.Web.Components.Shared
+
+<PageTitle>Novera — Considered essentials for everyday living</PageTitle>
+
+<div class="hero">
+    <div class="container hero-grid">
+        <div class="hero-copy">
+            <span class="eyebrow">Fashion · Technology · Everyday</span>
+            <h1>Thoughtfully chosen,<br /><em>made for everyday.</em></h1>
+            <p class="hero-lead">
+                Discover refined clothing, useful technology and finishing touches — selected for
+                quality, comfort and lasting value.
+            </p>
+            <div class="hero-cta">
+                <a class="btn btn-primary" href="/shop">Explore the shop</a>
+                <a class="btn btn-outline" href="/shop?sort=newest">Shop new arrivals</a>
+            </div>
+            <div class="hero-stats">
+                <div><b>@_productCount+</b><span>Curated products</span></div>
+                <div><b>64 Dhaka</b><span>Nationwide delivery</span></div>
+                <div><b>7 days</b><span>Easy returns</span></div>
+            </div>
+        </div>
+        <div class="hero-media">
+            <img src="/images/hero.png" alt="Novera considered clothing collection" />
+            <div class="hero-float">
+                <span class="avatar">4.9</span>
+                <div>
+                    <b>Loved by 2,400+ customers</b>
+                    <span>Rated for quality and service</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="container">
+    <section class="section">
+        <div class="section-head">
+            <div>
+                <span class="eyebrow">Browse the store</span>
+                <h2 style="margin-top: 8px;">Shop by category</h2>
+            </div>
+            <a class="link-arrow" href="/shop">View all products →</a>
+        </div>
+        <div class="cat-grid">
+            @foreach (var category in _categories)
+            {
+                <a class="cat-card" href="@($"/shop?category={category.Slug}")">
+                    <img src="@CategoryImage(category)" alt="@category.Name collection" loading="lazy" />
+                    <div class="cat-card-copy">
+                        <span>@category.Products.Count(p => p.IsActive) products</span>
+                        <b>@category.Name</b>
+                    </div>
+                </a>
+            }
+        </div>
+    </section>
+
+    <section class="section">
+        <div class="section-head">
+            <div>
+                <span class="eyebrow">Handpicked</span>
+                <h2 style="margin-top: 8px;">Featured this week</h2>
+                <p>Customer favourites across clothing, technology and everyday essentials.</p>
+            </div>
+            <a class="link-arrow" href="/shop">Shop all →</a>
+        </div>
+        <div class="product-grid">
+            @foreach (var product in _featured)
+            {
+                <ProductCard Product="product" />
+            }
+        </div>
+    </section>
+
+    <div class="trust-strip">
+        <div class="trust-item"><span class="ti">✓</span><div><b>Quality checked</b><span>Carefully selected products</span></div></div>
+        <div class="trust-item"><span class="ti">৳</span><div><b>Cash on delivery</b><span>Pay when it arrives</span></div></div>
+        <div class="trust-item"><span class="ti">↺</span><div><b>7-day returns</b><span>Simple returns on eligible items</span></div></div>
+        <div class="trust-item"><span class="ti">⚡</span><div><b>Fast dispatch</b><span>Ships within 24 hours</span></div></div>
+    </div>
+
+    <section class="section">
+        <div class="story">
+            <div class="story-copy">
+                <span class="eyebrow">The Novera standard</span>
+                <h2>Considered choices. Everyday value.</h2>
+                <p>
+                    From breathable fabrics to dependable technology, we choose products for how well
+                    they work, how they feel and how long they last.
+                </p>
+                <div class="story-points">
+                    <span>✦  Quality materials and dependable components</span>
+                    <span>✦  Practical options across every category</span>
+                    <span>✦  Honest pricing with clear product information</span>
+                </div>
+                <div>
+                    <a class="btn btn-gold" href="/shop">Explore the shop</a>
+                </div>
+            </div>
+            <div class="story-media">
+                <img src="/images/story.png" alt="Craftsmanship and material detail" />
+            </div>
+        </div>
+    </section>
+
+    <section class="section">
+        <div class="section-head">
+            <div>
+                <span class="eyebrow">Just arrived</span>
+                <h2 style="margin-top: 8px;">New this month</h2>
+            </div>
+            <a class="link-arrow" href="/shop?sort=newest">See everything →</a>
+        </div>
+        <div class="product-grid">
+            @foreach (var product in _newArrivals)
+            {
+                <ProductCard Product="product" />
+            }
+        </div>
+    </section>
+</div>
+
+@code {
+    private List<Category> _categories = [];
+    private List<Product> _featured = [];
+    private List<Product> _newArrivals = [];
+    private int _productCount;
+
+    [Inject] private AppDbContext Db { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _categories = await Db.Categories
+            .Where(c => c.IsActive)
+            .Include(c => c.Products)
+            .ThenInclude(p => p.Images)
+            .OrderBy(c => c.SortOrder)
+            .ToListAsync();
+
+        _productCount = await Db.Products.CountAsync(p => p.IsActive);
+
+        _featured = await Db.Products
+            .Where(p => p.IsActive && p.IsFeatured)
+            .IncludeCatalogDetails()
+            .OrderBy(p => p.Id)
+            .Take(4)
+            .ToListAsync();
+
+        _newArrivals = await Db.Products
+            .Where(p => p.IsActive && p.IsNewArrival)
+            .IncludeCatalogDetails()
+            .OrderByDescending(p => p.CreatedAt)
+            .Take(4)
+            .ToListAsync();
+    }
+
+    private static string CategoryImage(Category category)
+    {
+        var url = category.Products
+            .Where(p => p.IsActive)
+            .SelectMany(p => p.Images)
+            .OrderBy(i => i.SortOrder)
+            .Select(i => i.Url)
+            .FirstOrDefault();
+
+        return string.IsNullOrWhiteSpace(url) ? "/images/placeholder.svg" : "/" + url.TrimStart('/');
+    }
+}

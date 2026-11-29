@@ -1,0 +1,137 @@
+@page "/admin/dashboard"
+@layout AdminLayout
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Dashboard · Novera admin</PageTitle>
+
+<div class="stat-grid">
+    <div class="stat-card">
+        <span class="sc-label">Order value</span>
+        <b>@Money.Format(_orderValue)</b>
+        <span class="sc-foot">All non-cancelled orders</span>
+    </div>
+    <div class="stat-card">
+        <span class="sc-label">Orders today</span>
+        <b>@_ordersToday</b>
+        <span class="sc-foot up">@_totalOrders orders all time</span>
+    </div>
+    <div class="stat-card">
+        <span class="sc-label">In fulfilment</span>
+        <b>@_inFulfilment</b>
+        <span class="sc-foot">Placed → Packed, awaiting dispatch</span>
+    </div>
+    <div class="stat-card">
+        <span class="sc-label">Low stock</span>
+        <b>@_lowStock.Count</b>
+        <span class="sc-foot">Variants at 5 units or fewer</span>
+    </div>
+</div>
+
+<div class="admin-grid-2">
+    <div class="panel">
+        <div class="row" style="justify-content: space-between; margin-bottom: 12px;">
+            <h3 style="margin: 0;">Latest orders</h3>
+            <a class="link-arrow" href="/admin/orders" style="font-size: .8rem;">All orders →</a>
+        </div>
+        <div style="overflow-x: auto;">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Order</th>
+                        <th>Customer</th>
+                        <th>Total</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var order in _recentOrders)
+                    {
+                        <tr>
+                            <td>
+                                <b>@order.OrderNumber</b>
+                                <div class="muted" style="font-size: .74rem;">@Money.ShortDate(order.CreatedAt)</div>
+                            </td>
+                            <td>
+                                @order.RecipientName
+                                <div class="muted" style="font-size: .74rem;">@order.Phone</div>
+                            </td>
+                            <td><b>@Money.Format(order.Total)</b></td>
+                            <td><span class="chip @OrderFlow.ChipClass(order.Status)"><span class="dot"></span>@OrderFlow.Label(order.Status)</span></td>
+                            <td style="text-align: right;"><a class="btn btn-outline btn-sm" href="@($"/admin/orders/{order.Id}")">Manage</a></td>
+                        </tr>
+                    }
+                    @if (_recentOrders.Count == 0)
+                    {
+                        <tr><td colspan="5" class="muted">No orders yet.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="row" style="justify-content: space-between; margin-bottom: 12px;">
+            <h3 style="margin: 0;">Restock soon</h3>
+            <a class="link-arrow" href="/admin/products" style="font-size: .8rem;">Products →</a>
+        </div>
+        <div style="display: grid; gap: 10px;">
+            @foreach (var variant in _lowStock)
+            {
+                <div class="row" style="justify-content: space-between; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid #eef0f2;">
+                    <div style="min-width: 0;">
+                        <b style="font-size: .86rem;">@variant.Product?.Name</b>
+                        <div class="muted" style="font-size: .76rem;">@VariantOptionService.Format(VariantOptionService.FromVariant(variant)) · @variant.Sku</div>
+                    </div>
+                    <div style="display: grid; justify-items: end; gap: 4px;">
+                        <span class="chip @(variant.StockQuantity == 0 ? "st-cancelled" : "st-packed")">@variant.StockQuantity left</span>
+                        <a class="link-arrow" style="font-size: .74rem;" href="@($"/admin/products/{variant.ProductId}")">Edit</a>
+                    </div>
+                </div>
+            }
+            @if (_lowStock.Count == 0)
+            {
+                <p class="muted" style="font-size: .85rem;">Every variant is comfortably stocked.</p>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Inject] private AppDbContext Db { get; set; } = default!;
+
+    private decimal _orderValue;
+    private int _ordersToday;
+    private int _totalOrders;
+    private int _inFulfilment;
+    private List<Order> _recentOrders = [];
+    private List<ProductVariant> _lowStock = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var today = DateTime.Today;
+        var tomorrow = today.AddDays(1);
+        var openStatuses = new[] { OrderStatus.Placed, OrderStatus.Confirmed, OrderStatus.Processing, OrderStatus.Packed };
+
+        _orderValue = await Db.Orders
+            .Where(o => o.Status != OrderStatus.Cancelled)
+            .SumAsync(o => (decimal?)o.Total) ?? 0;
+
+        _ordersToday = await Db.Orders.CountAsync(o => o.CreatedAt >= today && o.CreatedAt < tomorrow);
+        _totalOrders = await Db.Orders.CountAsync();
+        _inFulfilment = await Db.Orders.CountAsync(o => openStatuses.Contains(o.Status));
+
+        _recentOrders = await Db.Orders
+            .OrderByDescending(o => o.CreatedAt)
+            .Take(7)
+            .ToListAsync();
+
+        _lowStock = await Db.ProductVariants
+            .Include(v => v.Product)
+            .Include(v => v.Options).ThenInclude(o => o.Definition)
+            .Where(v => v.IsActive && v.Product!.IsActive && v.StockQuantity <= 5)
+            .OrderBy(v => v.StockQuantity)
+            .Take(7)
+            .ToListAsync();
+    }
+}

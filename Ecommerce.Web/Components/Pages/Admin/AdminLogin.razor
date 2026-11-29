@@ -1,0 +1,92 @@
+@page "/admin/login"
+@layout EmptyLayout
+@inject AuthService Auth
+@inject NavigationManager Nav
+@inject IHttpContextAccessor HttpCtx
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+
+<PageTitle>Store admin · Novera</PageTitle>
+
+<div class="admin-login-page">
+    <div class="admin-login-card">
+        <div style="display: flex; align-items: center; gap: 10px;">
+            <span class="brand-mark" style="width: 40px; height: 40px; border-radius: 12px; background: var(--brand); color: var(--brand-ink); display: inline-flex; align-items: center; justify-content: center; font-family: var(--font-display); font-weight: 700;">N</span>
+            <div>
+                <b style="font-family: var(--font-display); font-size: 1.1rem;">Novera</b>
+                <div class="muted" style="font-size: .7rem; letter-spacing: .18em; text-transform: uppercase;">Store admin</div>
+            </div>
+        </div>
+
+        <div>
+            <h1>Sign in to the console</h1>
+            <p class="lead">Manage orders, delivery and the product catalog.</p>
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="form-error">@_error</div>
+        }
+
+        <EditForm Model="Input" FormName="admin-login" OnValidSubmit="SignInAsync" method="post">
+            <div class="stack">
+                <div class="field">
+                    <label for="admin-email">Admin email</label>
+                    <InputText id="admin-email" class="input" type="email" @bind-Value="Input.Email" autocomplete="username" />
+                </div>
+                <div class="field">
+                    <label for="admin-password">Password</label>
+                    <InputText id="admin-password" class="input" type="password" @bind-Value="Input.Password" autocomplete="current-password" />
+                </div>
+                <button class="btn btn-primary btn-block" type="submit">Sign in as admin</button>
+            </div>
+        </EditForm>
+
+        <div class="auth-demo" style="margin-top: 0;">
+            Demo admin: <b>admin@novera.com</b> · <b>Admin@12345</b>
+        </div>
+        <a class="link-arrow" href="/" style="font-size: .8rem;">← Back to storefront</a>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")] private string? ReturnUrl { get; set; }
+    [SupplyParameterFromForm(FormName = "admin-login")] private LoginInput Input { get; set; } = new();
+
+    private string? _error;
+
+    private async Task SignInAsync()
+    {
+        var admin = await Auth.ValidateAdminAsync(Input.Email, Input.Password);
+        if (admin is null)
+        {
+            _error = "Invalid admin credentials.";
+            return;
+        }
+
+        if (HttpCtx.HttpContext is null)
+            return;
+
+        await HttpCtx.HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            AuthService.BuildAdminPrincipal(admin),
+            AuthService.RememberMe());
+
+        var target = ReturnUrl is not null && ReturnUrl.StartsWith("/admin/") && !ReturnUrl.StartsWith("//")
+            ? ReturnUrl
+            : "/admin/dashboard";
+
+        Nav.NavigateTo(target, forceLoad: true);
+    }
+
+    private sealed class LoginInput
+    {
+        [Required(ErrorMessage = "Email is required.")]
+        [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+        public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "Password is required.")]
+        public string Password { get; set; } = "";
+    }
+}

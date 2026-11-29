@@ -1,0 +1,255 @@
+@page "/checkout"
+@attribute [Authorize]
+
+<PageTitle>Checkout · Novera</PageTitle>
+
+<div class="container page">
+    <div class="page-head">
+        <div>
+            <span class="eyebrow">Almost there</span>
+            <h1>Checkout</h1>
+            <p>Delivery details, then choose how you would like to pay.</p>
+        </div>
+        <a class="link-arrow" href="/cart">← Back to bag</a>
+    </div>
+
+    @if (_lines.Count == 0 && _orderPlaced is false)
+    {
+        <div class="empty-state">
+            <h3>Your bag is empty</h3>
+            <p>Add something to your bag before checking out.</p>
+            <p style="margin-top: 16px;"><a class="btn btn-primary" href="/shop">Browse products</a></p>
+        </div>
+    }
+    else if (_orderPlaced is false)
+    {
+        <div class="checkout-grid">
+            <div>
+                <EditForm Model="Input" FormName="checkout" OnValidSubmit="PlaceOrderAsync" method="post">
+                    <div class="panel">
+                        <h3>Delivery details</h3>
+
+                        @if (_error is not null)
+                        {
+                            <div class="form-error" style="margin-bottom: 16px;">@_error</div>
+                        }
+
+                        <div class="form-grid">
+                            <div class="field">
+                                <label for="recipient">Recipient name</label>
+                                <InputText id="recipient" class="input" @bind-Value="Input.RecipientName" autocomplete="name" />
+                            </div>
+                            <div class="field">
+                                <label for="phone">Mobile number</label>
+                                <InputText id="phone" class="input" type="tel" @bind-Value="Input.Phone" placeholder="01XXXXXXXXX" autocomplete="tel" />
+                            </div>
+                            <div class="field span-2">
+                                <label for="email">Email (for order updates)</label>
+                                <InputText id="email" class="input" type="email" @bind-Value="Input.Email" autocomplete="email" />
+                            </div>
+                            <div class="field span-2">
+                                <label for="address">Full address</label>
+                                <InputText id="address" class="input" @bind-Value="Input.AddressLine" placeholder="House, road, block, landmark" autocomplete="street-address" />
+                            </div>
+                            <div class="field">
+                                <label for="city">City / District</label>
+                                <InputText id="city" class="input" @bind-Value="Input.City" placeholder="e.g. Dhaka" autocomplete="address-level2" />
+                                <span class="hint">Delivery inside Dhaka: ৳60 · outside Dhaka: ৳120</span>
+                            </div>
+                            <div class="field">
+                                <label for="area">Area / Thana</label>
+                                <InputText id="area" class="input" @bind-Value="Input.Area" placeholder="e.g. Dhanmondi" />
+                            </div>
+                            <div class="field">
+                                <label for="postal">Postal code (optional)</label>
+                                <InputText id="postal" class="input" @bind-Value="Input.PostalCode" autocomplete="postal-code" />
+                            </div>
+                            <div class="field">
+                                <label for="note">Delivery note (optional)</label>
+                                <InputText id="note" class="input" @bind-Value="Input.Note" placeholder="Call before delivery" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <h3>Payment method</h3>
+                        <InputRadioGroup @bind-Value="Input.PaymentMethod">
+                            <div class="pay-methods">
+                                <label class="pay-option">
+                                    <InputRadio Value="PaymentMethod.Bkash" />
+                                    <span class="pay-logo pay-bkash">bKash</span>
+                                    <div>
+                                        <b>bKash</b>
+                                        <span>Pay securely with your bKash account</span>
+                                    </div>
+                                </label>
+                                <label class="pay-option">
+                                    <InputRadio Value="PaymentMethod.SslCommerz" />
+                                    <span class="pay-logo pay-ssl">SSL</span>
+                                    <div>
+                                        <b>Card / SSLCommerz</b>
+                                        <span>Visa, Mastercard, Amex and internet banking</span>
+                                    </div>
+                                </label>
+                                <label class="pay-option">
+                                    <InputRadio Value="PaymentMethod.Nagad" />
+                                    <span class="pay-logo pay-nagad">Nagad</span>
+                                    <div>
+                                        <b>Nagad</b>
+                                        <span>Pay with your Nagad wallet</span>
+                                    </div>
+                                </label>
+                                <label class="pay-option">
+                                    <InputRadio Value="PaymentMethod.Cod" />
+                                    <span class="pay-logo pay-cod">COD</span>
+                                    <div>
+                                        <b>Cash on delivery</b>
+                                        <span>Pay the courier when your order arrives</span>
+                                    </div>
+                                </label>
+                            </div>
+                        </InputRadioGroup>
+
+                        <label style="display: flex; gap: 10px; align-items: center; margin-top: 18px; font-size: .86rem;">
+                            <InputCheckbox @bind-Value="Input.SaveAddress" />
+                            Save this address to my account for faster checkout
+                        </label>
+                    </div>
+
+                    <div style="margin-top: 18px;">
+                        <button class="btn btn-primary btn-block" type="submit">
+                            Place order · @Money.Format(_subtotal + _estimatedShipping)
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+
+            <aside class="summary-card">
+                <h3>In your bag</h3>
+                <div class="mini-lines">
+                    @foreach (var line in _lines)
+                    {
+                        <div class="mini-line">
+                            <img src="@line.ImageUrl" alt="@line.ProductName" />
+                            <div>
+                                <div class="ml-name">@line.ProductName</div>
+                                <div class="ml-meta">@line.VariantSummary · × @line.Quantity</div>
+                            </div>
+                            <div style="font-weight: 800;">@Money.Format(line.LineTotal)</div>
+                        </div>
+                    }
+                </div>
+
+                <div class="totals">
+                    <div class="row-line"><span>Subtotal</span><span>@Money.Format(_subtotal)</span></div>
+                    <div class="row-line">
+                        <span>Delivery</span>
+                        <span>@(_subtotal >= _freeThreshold ? "Free" : "৳60 – ৳120")</span>
+                    </div>
+                    <div class="row-line grand"><span>Total</span><span>@Money.Format(_subtotal + _estimatedShipping)</span></div>
+                </div>
+
+                <div class="secure-note"><span>🔒</span> Encrypted checkout · No card data stored</div>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    private sealed record CheckoutLine(string ProductName, string VariantSummary, string ImageUrl, int Quantity)
+    {
+        public decimal UnitPrice { get; init; }
+        public decimal LineTotal => UnitPrice * Quantity;
+    }
+
+    [SupplyParameterFromForm(FormName = "checkout")] private CheckoutForm Input { get; set; } = new();
+
+    [Inject] private AppDbContext Db { get; set; } = default!;
+    [Inject] private CartService Cart { get; set; } = default!;
+    [Inject] private AuthService Auth { get; set; } = default!;
+    [Inject] private CheckoutService CheckoutSvc { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private IHttpContextAccessor HttpCtx { get; set; } = default!;
+    [Inject] private Microsoft.Extensions.Options.IOptions<StoreOptions> StoreOptions { get; set; } = default!;
+
+    private List<CheckoutLine> _lines = [];
+    private string? _error;
+    private bool _orderPlaced;
+    private decimal _subtotal;
+    private decimal _freeThreshold;
+
+    private decimal _estimatedShipping => _subtotal >= _freeThreshold ? 0 : 60;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_orderPlaced)
+            return;
+
+        _freeThreshold = StoreOptions.Value.FreeShippingThreshold;
+        await LoadCartAsync();
+
+        var customer = HttpCtx.HttpContext is null ? null : await Auth.GetCustomerAsync(HttpCtx.HttpContext.User);
+        if (customer is not null && string.IsNullOrEmpty(Input.RecipientName))
+        {
+            Input.RecipientName = customer.FullName;
+            Input.Phone = customer.Phone;
+            Input.Email = customer.Email;
+            Input.AddressLine = customer.AddressLine ?? "";
+            Input.City = customer.City ?? "";
+            Input.Area = customer.Area ?? "";
+            Input.PostalCode = customer.PostalCode;
+        }
+    }
+
+    private async Task LoadCartAsync()
+    {
+        var lines = Cart.GetLines();
+        if (lines.Count == 0)
+        {
+            _lines = [];
+            return;
+        }
+
+        var ids = lines.Select(l => l.VariantId).ToList();
+        var variants = await Db.ProductVariants
+            .Where(v => ids.Contains(v.Id))
+            .Include(v => v.Product).ThenInclude(p => p!.Images)
+            .Include(v => v.Options).ThenInclude(o => o.Definition)
+            .ToListAsync();
+
+        _lines = lines.Select(line =>
+        {
+            var variant = variants.FirstOrDefault(v => v.Id == line.VariantId);
+            if (variant?.Product is null) return null;
+            var image = variant.Product.Images.OrderBy(i => i.SortOrder).FirstOrDefault()?.Url ?? "images/placeholder.svg";
+            return new CheckoutLine(variant.Product.Name,
+                VariantOptionService.Format(VariantOptionService.FromVariant(variant)),
+                "/" + image.TrimStart('/'), line.Quantity) { UnitPrice = variant.Price };
+        }).Where(l => l is not null).Select(l => l!).ToList();
+
+        _subtotal = _lines.Sum(l => l.LineTotal);
+    }
+
+    private async Task PlaceOrderAsync()
+    {
+        if (HttpCtx.HttpContext is null)
+            return;
+
+        var customer = await Auth.GetCustomerAsync(HttpCtx.HttpContext.User);
+        if (customer is null)
+        {
+            Nav.NavigateTo("/login?returnUrl=%2Fcheckout", forceLoad: true);
+            return;
+        }
+
+        var (order, error) = await CheckoutSvc.PlaceOrderAsync(customer, Input);
+        if (order is null)
+        {
+            _error = error;
+            return;
+        }
+
+        _orderPlaced = true;
+        Nav.NavigateTo($"/pay/{order.Id}", forceLoad: true);
+    }
+}

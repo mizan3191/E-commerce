@@ -1,0 +1,187 @@
+@page "/pay/{OrderId:int}"
+@layout EmptyLayout
+@attribute [Authorize]
+@using Ecommerce.Domain.Entities
+
+<PageTitle>Payment · Novera</PageTitle>
+
+@if (_order is null)
+{
+    <div class="pay-page">
+        <div class="pay-card" style="padding: 34px; text-align: center; display: grid; gap: 14px;">
+            <h1 style="font-size: 1.4rem;">Order not found</h1>
+            <p class="muted">We could not find this order on your account.</p>
+            <a class="btn btn-primary" href="/shop">Continue shopping</a>
+        </div>
+    </div>
+}
+else if (_initiation?.Kind == "simulate")
+{
+    <div class="pay-page">
+        <div class="pay-card">
+            <div class="pay-card-head @ProviderClass">
+                <span class="pay-logo" style="background: rgba(255,255,255,.18); width: 46px; height: 46px;">@ProviderShort</span>
+                <div>
+                    <b>@ProviderName Checkout</b>
+                    <span>Order @_order.OrderNumber</span>
+                </div>
+            </div>
+            <div class="pay-card-body">
+                <div class="pay-amount">
+                    <span>Amount payable</span>
+                    <b>@Money.Format(_order.Total)</b>
+                </div>
+                <div class="pay-rows">
+                    <div><span>Merchant</span><strong>Novera</strong></div>
+                    <div><span>Method</span><strong>@OrderFlow.PaymentLabel(_order.PaymentMethod)</strong></div>
+                    <div><span>Customer</span><strong>@_order.RecipientName</strong></div>
+                    <div><span>Reference</span><strong>@_order.OrderNumber</strong></div>
+                </div>
+
+                <div class="sandbox-note">
+                    Sandbox mode — no real money moves. Complete the payment to simulate a successful
+                    @ProviderName transaction, or cancel to return to the order.
+                </div>
+
+                <EditForm Model="Action" FormName="pay-action" OnValidSubmit="HandleActionAsync" method="post">
+                    <div class="stack">
+                        <button class="btn btn-primary btn-block" type="submit" name="Action.Intent" value="complete">
+                            Pay @Money.Format(_order.Total) securely
+                        </button>
+                        <button class="btn btn-ghost btn-block" type="submit" name="Action.Intent" value="cancel">
+                            Cancel payment
+                        </button>
+                    </div>
+                </EditForm>
+
+                <div class="secure-note" style="justify-content: center;">
+                    <span>🔒</span> 256-bit encrypted · Powered by @ProviderName
+                </div>
+            </div>
+        </div>
+    </div>
+}
+else if (_initiation?.Kind == "redirect-form")
+{
+    <div class="pay-page">
+        <div class="pay-card" style="padding: 30px; text-align: center; display: grid; gap: 12px;">
+            <h1 style="font-size: 1.3rem;">Redirecting to SSLCommerz…</h1>
+            <p class="muted">Please wait, do not close this window.</p>
+        </div>
+    </div>
+    <form id="gateway-form" method="post" action="@_initiation.Url">
+        @foreach (var field in _initiation.Form ?? new())
+        {
+            <input type="hidden" name="@field.Key" value="@field.Value" />
+        }
+    </form>
+    <script>document.getElementById('gateway-form').submit();</script>
+}
+else if (_initiation?.Kind == "redirect")
+{
+    <div class="pay-page">
+        <div class="pay-card" style="padding: 30px; text-align: center; display: grid; gap: 12px;">
+            <h1 style="font-size: 1.3rem;">Redirecting to bKash…</h1>
+            <p class="muted">If nothing happens, <a href="@_initiation.Url">tap here to continue</a>.</p>
+        </div>
+    </div>
+    <script>window.location.href = @System.Text.Json.JsonSerializer.Serialize(_initiation.Url);</script>
+}
+else
+{
+    <div class="pay-page">
+        <div class="pay-card" style="padding: 34px; text-align: center; display: grid; gap: 14px;">
+            <h1 style="font-size: 1.4rem;">Payment not available</h1>
+            <p class="muted">@(_initiation?.Message ?? "This order does not need an online payment.")</p>
+            <a class="btn btn-primary" href="@($"/order/{_order?.OrderNumber}")">Go to my order</a>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int OrderId { get; set; }
+    [SupplyParameterFromForm(FormName = "pay-action")] private PayAction Action { get; set; } = new();
+
+    [Inject] private CheckoutService Checkout { get; set; } = default!;
+    [Inject] private PaymentService Payment { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private IHttpContextAccessor HttpCtx { get; set; } = default!;
+
+    private Order? _order;
+    private PaymentInitiation? _initiation;
+    private bool _started;
+
+    private string ProviderName => _order?.PaymentMethod switch
+    {
+        PaymentMethod.Bkash => "bKash",
+        PaymentMethod.SslCommerz => "SSLCommerz",
+        _ => "Nagad"
+    };
+
+    private string ProviderShort => _order?.PaymentMethod switch
+    {
+        PaymentMethod.Bkash => "bKash",
+        PaymentMethod.SslCommerz => "SSL",
+        _ => "Nagad"
+    };
+
+    private string ProviderClass => _order?.PaymentMethod switch
+    {
+        PaymentMethod.Bkash => "bkash",
+        PaymentMethod.SslCommerz => "ssl",
+        _ => "nagad"
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_started)
+            return;
+
+        _order = await Checkout.GetOrderWithDetailsAsync(OrderId);
+        if (_order is null)
+            return;
+
+        var user = HttpCtx.HttpContext?.User;
+        var customerId = user is null ? null : AuthService.GetId(user);
+        var isAdmin = user?.IsInRole("Admin") == true;
+        if (!isAdmin && (customerId is null || _order.CustomerId != customerId))
+        {
+            _order = null;
+            return;
+        }
+
+        if (_order.PaymentStatus == PaymentStatus.Paid || _order.PaymentMethod == PaymentMethod.Cod)
+        {
+            Nav.NavigateTo($"/order/{_order.OrderNumber}", forceLoad: true);
+            return;
+        }
+
+        _started = true;
+        _initiation = await Payment.InitiateAsync(_order, Nav.BaseUri);
+    }
+
+    private async Task HandleActionAsync()
+    {
+        if (_order is null)
+            return;
+
+        if (Action.Intent == "complete")
+        {
+            if (_initiation?.Kind != "simulate")
+                return;
+
+            await Payment.CompleteSimulatedAsync(_order, ProviderName);
+            Nav.NavigateTo($"/order/{_order.OrderNumber}?paid=1", forceLoad: true);
+        }
+        else if (Action.Intent == "cancel" && _initiation?.Kind == "simulate")
+        {
+            await Payment.MarkFailedAsync(_order, "Payment was cancelled by the customer.");
+            Nav.NavigateTo($"/order/{_order.OrderNumber}", forceLoad: true);
+        }
+    }
+
+    private sealed class PayAction
+    {
+        public string Intent { get; set; } = "";
+    }
+}

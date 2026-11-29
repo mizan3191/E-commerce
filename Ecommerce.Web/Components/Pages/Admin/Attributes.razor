@@ -1,0 +1,380 @@
+@page "/admin/attributes"
+@layout AdminLayout
+@attribute [Authorize(Roles = "Admin")]
+@using System.ComponentModel.DataAnnotations
+
+<PageTitle>Attributes · Novera admin</PageTitle>
+
+<div class="page-head" style="margin-bottom: 20px;">
+    <div>
+        <span class="eyebrow">Catalog</span>
+        <h1>Product attributes</h1>
+        <p>Define reusable attributes, then choose which ones create variants or product specifications.</p>
+    </div>
+    <a class="btn btn-outline btn-sm" href="/admin/categories">← Categories</a>
+</div>
+
+@if (_message is not null)
+{
+    <div class="form-success" style="margin-bottom: 16px;">@_message</div>
+}
+@if (_error is not null)
+{
+    <div class="form-error" style="margin-bottom: 16px;">@_error</div>
+}
+
+<div class="admin-grid-2">
+    <div class="panel">
+        <div class="row" style="justify-content: space-between; margin-bottom: 12px;">
+            <h3 style="margin: 0;">Attribute definitions</h3>
+            <span class="muted" style="font-size: .78rem;">@_definitions.Count definitions</span>
+        </div>
+
+        <EditForm Model="SaveInput" FormName="attribute-definition-save" OnSubmit="SaveDefinitionsAsync" method="post">
+            <input type="hidden" name="SaveInput.Sentinel" value="1" />
+            <RadzenDataGrid Data="_definitions" AllowSorting="true" AllowPaging="true" PageSize="10"
+                            AllowFiltering="true" FilterMode="FilterMode.SimpleWithMenu"
+                            EmptyText="No attribute definitions found." Style="border:none;">
+                <Columns>
+                    <RadzenDataGridColumn TItem="AttributeDefinition" Property="Name" Title="Name" Width="160px">
+                        <Template Context="definition">
+                            <input class="input" style="min-height: 34px; padding: 0 8px;" name="name-@definition.Id" value="@definition.Name" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="AttributeDefinition" Property="Key" Title="Key" Width="130px">
+                        <Template Context="definition">
+                            <input class="input" style="min-height: 34px; padding: 0 8px;" name="key-@definition.Id" value="@definition.Key" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="AttributeDefinition" Property="InputType" Title="Input" Width="120px">
+                        <Template Context="definition">
+                            <select class="input" style="min-height: 34px; padding: 0 8px;" name="type-@definition.Id">
+                                @foreach (var type in Enum.GetValues<AttributeInputType>())
+                                {
+                                    <option value="@type" selected="@(type == definition.InputType)">@type</option>
+                                }
+                            </select>
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="AttributeDefinition" Property="SortOrder" Title="Sort" Width="75px">
+                        <Template Context="definition">
+                            <input class="input" style="min-height: 34px; padding: 0 8px;" type="number" name="sort-@definition.Id" value="@definition.SortOrder" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="AttributeDefinition" Title="Active" Width="70px" Sortable="false" Filterable="false">
+                        <Template Context="definition">
+                            <input type="checkbox" name="active-@definition.Id" value="1" checked="@definition.IsActive" />
+                        </Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+            <div class="row" style="justify-content: flex-end; margin-top: 14px;">
+                <button class="btn btn-primary btn-sm" type="submit">Save definitions</button>
+            </div>
+        </EditForm>
+    </div>
+
+    <div class="panel">
+        <h3>Add attribute</h3>
+        <p class="muted" style="font-size: .82rem; margin-bottom: 14px;">The key is stable and used internally, for example <code>storage</code> or <code>warranty</code>.</p>
+        <EditForm Model="NewInput" FormName="attribute-create" OnValidSubmit="CreateAsync" method="post">
+            <DataAnnotationsValidator />
+            <div class="stack">
+                <div class="field">
+                    <label>Name</label>
+                    <InputText class="input" @bind-Value="NewInput.Name" placeholder="Warranty" />
+                    <ValidationMessage For="() => NewInput.Name" />
+                </div>
+                <div class="field">
+                    <label>Key <span class="muted">(blank = auto)</span></label>
+                    <InputText class="input" @bind-Value="NewInput.Key" placeholder="warranty" />
+                </div>
+                <div class="field">
+                    <label>Input type</label>
+                    <InputSelect class="input" @bind-Value="NewInput.InputType">
+                        @foreach (var type in Enum.GetValues<AttributeInputType>())
+                        {
+                            <option value="@type">@type</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="field">
+                    <label>Description</label>
+                    <InputText class="input" @bind-Value="NewInput.Description" placeholder="Manufacturer warranty period" />
+                </div>
+                <div class="field">
+                    <label>Sort order</label>
+                    <InputNumber class="input" @bind-Value="NewInput.SortOrder" />
+                </div>
+                <label class="row" style="gap: 8px; font-size: .86rem;">
+                    <InputCheckbox @bind-Value="NewInput.IsActive" /> Active
+                </label>
+                <button class="btn btn-primary btn-block" type="submit">Create attribute</button>
+            </div>
+        </EditForm>
+    </div>
+</div>
+
+<div class="panel" style="margin-top: 18px;">
+    <div class="row" style="justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px;">
+        <div>
+            <h3 style="margin: 0;">Category mapping</h3>
+            <p class="muted" style="font-size: .82rem; margin: 4px 0 0;">
+                Variant attributes create selectable combinations. Specifications appear in the product details table.
+            </p>
+        </div>
+        <form method="get" action="/admin/attributes" class="row" style="gap: 8px; flex-wrap: wrap;">
+            <select class="input" name="category" style="min-width: 210px;">
+                @foreach (var category in _categories)
+                {
+                    <option value="@category.Id" selected="@(category.Id == _selectedCategoryId)">@category.Name</option>
+                }
+            </select>
+            <button class="btn btn-outline btn-sm" type="submit">Load mapping</button>
+        </form>
+    </div>
+
+    @if (_selectedCategory is not null)
+    {
+        <EditForm Model="MappingForm" FormName="category-attribute-mapping" OnSubmit="SaveMappingAsync" method="post">
+            <input type="hidden" name="MappingForm.CategoryId" value="@_selectedCategory.Id" />
+            <div style="overflow-x: auto;">
+                <table class="admin-table">
+                    <thead>
+                        <tr>
+                            <th>Attribute</th>
+                            <th>Variant option</th>
+                            <th>Specification</th>
+                            <th>Required</th>
+                            <th style="width: 90px;">Sort</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var definition in _definitions)
+                        {
+                            var mapping = _mappings.GetValueOrDefault(definition.Id);
+                            <tr>
+                                <td>
+                                    <b>@definition.Name</b>
+                                    <div class="muted" style="font-size: .74rem;">@definition.Key · @definition.InputType</div>
+                                </td>
+                                <td>
+                                    <input type="checkbox" name="variant-@definition.Id" value="1"
+                                           checked="@(mapping?.IsVariantOption == true)" disabled="@(!definition.IsActive)" />
+                                </td>
+                                <td>
+                                    <input type="checkbox" name="specification-@definition.Id" value="1"
+                                           checked="@(mapping is { IsVariantOption: false })" disabled="@(!definition.IsActive)" />
+                                </td>
+                                <td>
+                                    <input type="checkbox" name="required-@definition.Id" value="1"
+                                           checked="@(mapping?.IsRequired == true)" disabled="@(!definition.IsActive || mapping is null)" />
+                                </td>
+                                <td>
+                                    <input class="input" style="min-height: 34px; padding: 0 8px;" type="number"
+                                           name="sort-@definition.Id" value="@(mapping?.SortOrder ?? definition.SortOrder)" disabled="@(!definition.IsActive)" />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="row" style="justify-content: flex-end; margin-top: 14px;">
+                <button class="btn btn-primary btn-sm" type="submit">Save @_selectedCategory.Name mapping</button>
+            </div>
+        </EditForm>
+    }
+</div>
+
+@code {
+    [Inject] private AppDbContext Db { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private IHttpContextAccessor HttpCtx { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "category")] private int CategoryId { get; set; }
+    [SupplyParameterFromForm(FormName = "attribute-create")] private NewAttributeInput NewInput { get; set; } = new();
+    [SupplyParameterFromForm(FormName = "attribute-definition-save")] private DefinitionSaveInput SaveInput { get; set; } = new();
+    [SupplyParameterFromForm(FormName = "category-attribute-mapping")] private CategoryMappingInput MappingForm { get; set; } = new();
+
+    private List<Category> _categories = [];
+    private List<AttributeDefinition> _definitions = [];
+    private Dictionary<int, CategoryAttribute> _mappings = [];
+    private Category? _selectedCategory;
+    private int _selectedCategoryId;
+    private string? _message;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var isPost = HttpCtx.HttpContext is { } ctx && HttpMethods.IsPost(ctx.Request.Method);
+        _categories = await Db.Categories.OrderBy(c => c.SortOrder).ToListAsync();
+        _definitions = await Db.AttributeDefinitions.OrderBy(x => x.SortOrder).ThenBy(x => x.Name).ToListAsync();
+
+        _selectedCategoryId = isPost
+            ? MappingForm.CategoryId
+            : CategoryId > 0 ? CategoryId : _categories.FirstOrDefault()?.Id ?? 0;
+
+        _selectedCategory = _categories.FirstOrDefault(x => x.Id == _selectedCategoryId);
+        if (_selectedCategory is null)
+            return;
+
+        var mappings = await Db.CategoryAttributes
+            .Where(x => x.CategoryId == _selectedCategoryId)
+            .ToListAsync();
+        _mappings = mappings.ToDictionary(x => x.AttributeDefinitionId);
+    }
+
+    private async Task CreateAsync(EditContext context)
+    {
+        var name = NewInput.Name.Trim();
+        var key = Keyify(string.IsNullOrWhiteSpace(NewInput.Key) ? name : NewInput.Key);
+        if (key.Length == 0)
+        {
+            _error = "Enter a valid attribute name or key.";
+            return;
+        }
+        if (await Db.AttributeDefinitions.AnyAsync(x => x.Key == key))
+        {
+            _error = "An attribute with this key already exists.";
+            return;
+        }
+
+        Db.AttributeDefinitions.Add(new AttributeDefinition
+        {
+            Name = name,
+            Key = key,
+            Description = TrimOrNull(NewInput.Description),
+            InputType = NewInput.InputType,
+            SortOrder = NewInput.SortOrder,
+            IsActive = NewInput.IsActive
+        });
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo($"/admin/attributes?category={_selectedCategoryId}", forceLoad: true);
+    }
+
+    private async Task SaveDefinitionsAsync(EditContext context)
+    {
+        if (HttpCtx.HttpContext is not { } ctx || !ctx.Request.HasFormContentType)
+            return;
+
+        var form = await ctx.Request.ReadFormAsync();
+        var definitions = await Db.AttributeDefinitions.ToListAsync();
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var definition in definitions)
+        {
+            if (!form.ContainsKey($"name-{definition.Id}"))
+                continue;
+
+            var name = form[$"name-{definition.Id}"].ToString().Trim();
+            if (name.Length > 0)
+                definition.Name = name;
+
+            var key = Keyify(form[$"key-{definition.Id}"].ToString());
+            if (key.Length == 0)
+                key = definition.Key;
+
+            var candidate = key;
+            var n = 2;
+            while (!keys.Add(candidate))
+                candidate = $"{key}-{n++}";
+            definition.Key = candidate;
+
+            if (Enum.TryParse<AttributeInputType>(form[$"type-{definition.Id}"], out var inputType))
+                definition.InputType = inputType;
+
+            if (int.TryParse(form[$"sort-{definition.Id}"], out var sort))
+                definition.SortOrder = sort;
+
+            definition.IsActive = form[$"active-{definition.Id}"].Count > 0;
+        }
+
+        try
+        {
+            await Db.SaveChangesAsync();
+            Nav.NavigateTo($"/admin/attributes?category={_selectedCategoryId}", forceLoad: true);
+        }
+        catch (DbUpdateException)
+        {
+            _error = "Definitions could not be saved. Attribute keys must be unique.";
+        }
+    }
+
+    private async Task SaveMappingAsync(EditContext context)
+    {
+        if (HttpCtx.HttpContext is not { } ctx || !ctx.Request.HasFormContentType || _selectedCategory is null)
+            return;
+
+        var form = await ctx.Request.ReadFormAsync();
+        var categoryId = _selectedCategory.Id;
+        var existing = await Db.CategoryAttributes
+            .Where(x => x.CategoryId == categoryId)
+            .ToListAsync();
+        var existingByDefinition = existing.ToDictionary(x => x.AttributeDefinitionId);
+        var retainedIds = new HashSet<int>();
+
+        foreach (var definition in _definitions.Where(x => x.IsActive))
+        {
+            var isVariant = form[$"variant-{definition.Id}"].Count > 0;
+            var isSpecification = form[$"specification-{definition.Id}"].Count > 0;
+            if (!isVariant && !isSpecification)
+                continue;
+
+            retainedIds.Add(definition.Id);
+            if (!existingByDefinition.TryGetValue(definition.Id, out var mapping))
+            {
+                mapping = new CategoryAttribute
+                {
+                    CategoryId = categoryId,
+                    AttributeDefinitionId = definition.Id
+                };
+                Db.CategoryAttributes.Add(mapping);
+                existingByDefinition[definition.Id] = mapping;
+            }
+
+            mapping.IsVariantOption = isVariant;
+            mapping.IsRequired = form[$"required-{definition.Id}"].Count > 0;
+            mapping.SortOrder = int.TryParse(form[$"sort-{definition.Id}"], out var sort)
+                ? sort
+                : definition.SortOrder;
+        }
+
+        Db.CategoryAttributes.RemoveRange(existing.Where(x => !retainedIds.Contains(x.AttributeDefinitionId)));
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo($"/admin/attributes?category={categoryId}", forceLoad: true);
+    }
+
+    private static string Keyify(string value)
+    {
+        var chars = value.Trim().ToLowerInvariant()
+            .Select(c => char.IsLetterOrDigit(c) ? '-' : c)
+            .ToArray();
+        var key = new string(chars);
+        while (key.Contains("--")) key = key.Replace("--", "-");
+        return key.Trim('-');
+    }
+
+    private static string? TrimOrNull(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private sealed class NewAttributeInput
+    {
+        [Required(ErrorMessage = "Name is required.")]
+        public string Name { get; set; } = "";
+        public string? Key { get; set; }
+        public string? Description { get; set; }
+        public AttributeInputType InputType { get; set; } = AttributeInputType.Select;
+        public int SortOrder { get; set; }
+        public bool IsActive { get; set; } = true;
+    }
+
+    private sealed class DefinitionSaveInput
+    {
+        public string? Sentinel { get; set; }
+    }
+
+    private sealed class CategoryMappingInput
+    {
+        public int CategoryId { get; set; }
+    }
+}

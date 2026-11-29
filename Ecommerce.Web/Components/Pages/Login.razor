@@ -1,0 +1,103 @@
+@page "/login"
+@layout EmptyLayout
+@inject AuthService Auth
+@inject NavigationManager Nav
+@inject IHttpContextAccessor HttpCtx
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+
+<PageTitle>Sign in · Novera</PageTitle>
+
+<div class="auth-page">
+    <aside class="auth-visual">
+        <a class="brand" href="/">
+            <span class="brand-mark">N</span>
+            <span>Novera</span>
+            <small style="color: rgba(244,241,232,.55);">Est. 2026</small>
+        </a>
+        <div>
+            <span class="eyebrow" style="color: var(--gold);">Welcome back</span>
+            <h2>Your wardrobe,<br />one tap away.</h2>
+            <p>Sign in to track orders, save your sizes and check out faster on every visit.</p>
+        </div>
+        <div class="auth-quote">
+            <p>“The panjabi fit perfectly and the fabric feels far more expensive than the price.”</p>
+            <span>— Rafiul, Dhaka</span>
+        </div>
+    </aside>
+
+    <section class="auth-main">
+        <div class="auth-card">
+            <span class="eyebrow">Customer sign in</span>
+            <h1>Sign in</h1>
+            <p class="lead">Use the email you registered with.</p>
+
+            @if (_error is not null)
+            {
+                <div class="form-error">@_error</div>
+            }
+
+            <EditForm Model="Input" FormName="customer-login" OnValidSubmit="SignInAsync" method="post">
+                <div class="stack">
+                    <div class="field">
+                        <label for="email">Email address</label>
+                        <InputText id="email" class="input" type="email" @bind-Value="Input.Email" autocomplete="email" />
+                    </div>
+                    <div class="field">
+                        <label for="password">Password</label>
+                        <InputText id="password" class="input" type="password" @bind-Value="Input.Password" autocomplete="current-password" />
+                    </div>
+                    <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+                </div>
+            </EditForm>
+
+            <div class="auth-alt">
+                New to Novera? <a href="/register">Create an account</a>
+            </div>
+            <div class="auth-demo">
+                Demo customer: <b>demo@novera.com</b> · <b>Demo@12345</b>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    [SupplyParameterFromForm(FormName = "customer-login")] private LoginInput Input { get; set; } = new();
+
+    private string? _error;
+
+    private async Task SignInAsync()
+    {
+        var customer = await Auth.ValidateCustomerAsync(Input.Email, Input.Password);
+        if (customer is null)
+        {
+            _error = "Invalid email or password. Please try again.";
+            return;
+        }
+
+        if (HttpCtx.HttpContext is null)
+            return;
+
+        await HttpCtx.HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            AuthService.BuildCustomerPrincipal(customer),
+            AuthService.RememberMe());
+
+        Nav.NavigateTo(LocalReturnUrl(ReturnUrl), forceLoad: true);
+    }
+
+    internal static string LocalReturnUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url) && url.StartsWith('/') && !url.StartsWith("//") ? url : "/";
+
+    private sealed class LoginInput
+    {
+        [Required(ErrorMessage = "Email is required.")]
+        [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+        public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "Password is required.")]
+        public string Password { get; set; } = "";
+    }
+}

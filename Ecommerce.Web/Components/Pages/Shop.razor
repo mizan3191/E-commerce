@@ -1,0 +1,137 @@
+@page "/shop"
+@using Ecommerce.Web.Components.Shared
+
+<PageTitle>@(_activeCategory?.Name ?? "Shop") · Novera</PageTitle>
+
+<div class="container page">
+    <div class="page-head">
+        <div>
+            <span class="eyebrow">@(_activeCategory is null ? "The collection" : "Category")</span>
+            <h1>@(_activeCategory?.Name ?? "All products")</h1>
+            <p>@(_activeCategory?.Description ?? "Clothing, electronics and everyday essentials — thoughtfully selected for quality and value.")</p>
+        </div>
+        <span class="result-count">@_totalCount item@(_totalCount == 1 ? "" : "s")</span>
+    </div>
+
+    <div class="cat-pills">
+        <a class="@(CategorySlug is null ? "active" : "")" href="/shop">All</a>
+        @foreach (var category in _categories)
+        {
+            <a class="@(CategorySlug == category.Slug ? "active" : "")" href="@($"/shop?category={category.Slug}")">@category.Name</a>
+        }
+    </div>
+
+    <div class="shop-toolbar">
+        <form action="/shop" method="get">
+            <div class="search-box">
+                <input type="search" name="q" value="@SearchTerm" placeholder="Search the collection…" aria-label="Search products" />
+                <button type="submit" aria-label="Search">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+                </button>
+            </div>
+            @if (CategorySlug is not null)
+            {
+                <input type="hidden" name="category" value="@CategorySlug" />
+            }
+            <select class="select" name="sort" aria-label="Sort products">
+                <option value="" selected="@(Sort is null)">Featured</option>
+                <option value="newest" selected="@(Sort == "newest")">Newest first</option>
+                <option value="price-asc" selected="@(Sort == "price-asc")">Price: low to high</option>
+                <option value="price-desc" selected="@(Sort == "price-desc")">Price: high to low</option>
+            </select>
+            <button class="btn btn-outline" type="submit">Apply</button>
+        </form>
+    </div>
+
+    @if (_products.Count == 0)
+    {
+        <div class="empty-state">
+            <h3>No products found</h3>
+            <p>Try a different search or browse another category.</p>
+            <p style="margin-top: 16px;"><a class="btn btn-primary" href="/shop">Reset filters</a></p>
+        </div>
+    }
+    else
+    {
+        <div class="product-grid">
+            @foreach (var product in _products)
+            {
+                <ProductCard Product="product" />
+            }
+        </div>
+
+        @if (_totalPages > 1)
+        {
+            <div class="pagination">
+                <a class="@(CurrentPage <= 1 ? "disabled" : "")" href="@Nav.GetUriWithQueryParameter("page", Math.Max(1, CurrentPage - 1))">Prev</a>
+                @for (var p = 1; p <= _totalPages; p++)
+                {
+                    if (p == CurrentPage)
+                    {
+                        <span class="current">@p</span>
+                    }
+                    else
+                    {
+                        <a href="@Nav.GetUriWithQueryParameter("page", p)">@p</a>
+                    }
+                }
+                <a class="@(CurrentPage >= _totalPages ? "disabled" : "")" href="@Nav.GetUriWithQueryParameter("page", Math.Min(_totalPages, CurrentPage + 1))">Next</a>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private const int PageSize = 9;
+
+    [SupplyParameterFromQuery(Name = "q")] private string? SearchTerm { get; set; }
+    [SupplyParameterFromQuery(Name = "category")] private string? CategorySlug { get; set; }
+    [SupplyParameterFromQuery(Name = "sort")] private string? Sort { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] private int CurrentPage { get; set; } = 1;
+
+    [Inject] private AppDbContext Db { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    private List<Category> _categories = [];
+    private Category? _activeCategory;
+    private List<Product> _products = [];
+    private int _totalCount;
+    private int _totalPages;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _categories = await Db.Categories.Where(c => c.IsActive).OrderBy(c => c.SortOrder).ToListAsync();
+        _activeCategory = _categories.FirstOrDefault(c => c.Slug == CategorySlug);
+
+        var query = Db.Products
+            .Where(p => p.IsActive)
+            .IncludeCatalogDetails()
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(CategorySlug))
+            query = query.Where(p => p.Category!.Slug == CategorySlug);
+
+        if (!string.IsNullOrWhiteSpace(SearchTerm))
+        {
+            var term = SearchTerm.Trim();
+            query = query.Where(p => p.Name.Contains(term)
+                || (p.ShortDescription != null && p.ShortDescription.Contains(term))
+                || (p.Fabric != null && p.Fabric.Contains(term))
+                || p.Category!.Name.Contains(term));
+        }
+
+        query = Sort switch
+        {
+            "price-asc" => query.OrderBy(p => p.Variants.Where(v => v.IsActive).Select(v => v.Price).DefaultIfEmpty(p.BasePrice).Min()),
+            "price-desc" => query.OrderByDescending(p => p.Variants.Where(v => v.IsActive).Select(v => v.Price).DefaultIfEmpty(p.BasePrice).Min()),
+            "newest" => query.OrderByDescending(p => p.CreatedAt),
+            _ => query.OrderByDescending(p => p.IsFeatured).ThenBy(p => p.Id)
+        };
+
+        _totalCount = await query.CountAsync();
+        _totalPages = Math.Max(1, (int)Math.Ceiling(_totalCount / (double)PageSize));
+        CurrentPage = Math.Clamp(CurrentPage, 1, _totalPages);
+
+        _products = await query.Skip((CurrentPage - 1) * PageSize).Take(PageSize).ToListAsync();
+    }
+}

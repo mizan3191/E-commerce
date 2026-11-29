@@ -1,0 +1,199 @@
+@page "/cart"
+
+<PageTitle>Shopping bag · Novera</PageTitle>
+
+<div class="container page">
+    <div class="page-head">
+        <div>
+            <span class="eyebrow">Your selection</span>
+            <h1>Shopping bag</h1>
+            <p>@(TotalQuantity == 0 ? "Your bag is empty for now." : $"{TotalQuantity} item{(TotalQuantity == 1 ? "" : "s")} in your bag")</p>
+        </div>
+        <a class="link-arrow" href="/shop">← Continue shopping</a>
+    </div>
+
+    @if (_lines.Count == 0)
+    {
+        <div class="empty-state">
+            <h3>Nothing here yet</h3>
+            <p>Explore the collection and add something you love.</p>
+            <p style="margin-top: 18px;"><a class="btn btn-primary" href="/shop">Start shopping</a></p>
+        </div>
+    }
+    else
+    {
+        <div class="cart-grid">
+            <div>
+                <div class="cart-list">
+                    @foreach (var line in _lines)
+                    {
+                        <div class="cart-line">
+                            <img src="@line.ImageUrl" alt="@line.ProductName" />
+                            <div>
+                                <a class="cl-name" href="@($"/product/{line.ProductSlug}")">@line.ProductName</a>
+                                <div class="cl-meta">@line.VariantSummary · SKU @line.Sku</div>
+                                <div class="cl-meta">@Money.Format(line.UnitPrice) each</div>
+                                <div class="cl-price">@Money.Format(line.LineTotal)</div>
+                            </div>
+                            <div class="cl-actions">
+                                <div class="qty-form">
+                                    <form method="get" action="/cart">
+                                        <input type="hidden" name="dec" value="@line.VariantId" />
+                                        <button class="btn btn-outline btn-sm" type="submit" aria-label="Decrease quantity">−</button>
+                                    </form>
+                                    <span style="min-width: 34px; text-align: center; font-weight: 800;">@line.Quantity</span>
+                                    <form method="get" action="/cart">
+                                        <input type="hidden" name="inc" value="@line.VariantId" />
+                                        <button class="btn btn-outline btn-sm" type="submit" aria-label="Increase quantity"
+                                                disabled="@(line.Quantity >= line.StockQuantity)">+</button>
+                                    </form>
+                                </div>
+                                <form method="get" action="/cart">
+                                    <input type="hidden" name="remove" value="@line.VariantId" />
+                                    <button class="link-danger" type="submit">Remove</button>
+                                </form>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <aside class="summary-card">
+                <h3>Order summary</h3>
+                <div class="totals">
+                    <div class="row-line"><span>Subtotal</span><span>@Money.Format(Subtotal)</span></div>
+                    <div class="row-line"><span>Delivery</span><span>Calculated at checkout</span></div>
+                    <div class="row-line grand"><span>Total</span><span>@Money.Format(Subtotal)</span></div>
+                </div>
+
+                @if (Subtotal < FreeShippingThreshold)
+                {
+                    <div class="free-ship-note">
+                        Add @Money.Format(FreeShippingThreshold - Subtotal) more to unlock free delivery.
+                    </div>
+                }
+                else
+                {
+                    <div class="form-success">You have unlocked free delivery.</div>
+                }
+
+                @if (IsSignedIn)
+                {
+                    <a class="btn btn-primary btn-block" href="/checkout">Proceed to checkout</a>
+                }
+                else
+                {
+                    <a class="btn btn-primary btn-block" href="/login?returnUrl=%2Fcheckout">Sign in to checkout</a>
+                }
+
+                <div class="secure-note">
+                    <span>🔒</span> Secure checkout · bKash, cards and cash on delivery
+                </div>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    private sealed record CartViewLine(int VariantId, string ProductName, string ProductSlug, string VariantSummary,
+        string Sku, string ImageUrl, decimal UnitPrice, int Quantity, int StockQuantity)
+    {
+        public decimal LineTotal => UnitPrice * Quantity;
+    }
+
+    [SupplyParameterFromQuery(Name = "inc")] private int? Increment { get; set; }
+    [SupplyParameterFromQuery(Name = "dec")] private int? Decrement { get; set; }
+    [SupplyParameterFromQuery(Name = "remove")] private int? Remove { get; set; }
+
+    [Inject] private AppDbContext Db { get; set; } = default!;
+    [Inject] private CartService CartSvc { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private Microsoft.Extensions.Options.IOptions<StoreOptions> StoreOptions { get; set; } = default!;
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private List<CartViewLine> _lines = [];
+    private bool _isSignedIn;
+
+    private bool IsSignedIn => _isSignedIn;
+    private decimal Subtotal => _lines.Sum(l => l.LineTotal);
+    private int TotalQuantity => _lines.Sum(l => l.Quantity);
+    private decimal FreeShippingThreshold => StoreOptions.Value.FreeShippingThreshold;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthState is not null)
+        {
+            var state = await AuthState;
+            _isSignedIn = state.User.Identity?.IsAuthenticated == true;
+        }
+
+        var lines = CartSvc.GetLines();
+        var mutated = false;
+
+        if (Increment is { } incId)
+        {
+            var line = lines.FirstOrDefault(l => l.VariantId == incId);
+            if (line is not null)
+            {
+                CartSvc.SetQuantity(incId, line.Quantity + 1);
+                mutated = true;
+            }
+        }
+        else if (Decrement is { } decId)
+        {
+            var line = lines.FirstOrDefault(l => l.VariantId == decId);
+            if (line is not null)
+            {
+                CartSvc.SetQuantity(decId, line.Quantity - 1);
+                mutated = true;
+            }
+        }
+        else if (Remove is { } removeId)
+        {
+            CartSvc.Remove(removeId);
+            mutated = true;
+        }
+
+        if (mutated)
+        {
+            Nav.NavigateTo("/cart", forceLoad: true);
+            return;
+        }
+
+        await LoadLinesAsync();
+    }
+
+    private async Task LoadLinesAsync()
+    {
+        var lines = CartSvc.GetLines();
+        if (lines.Count == 0)
+        {
+            _lines = [];
+            return;
+        }
+
+        var ids = lines.Select(l => l.VariantId).ToList();
+        var variants = await Db.ProductVariants
+            .Where(v => ids.Contains(v.Id))
+            .Include(v => v.Product).ThenInclude(p => p!.Images)
+            .Include(v => v.Options).ThenInclude(o => o.Definition)
+            .ToListAsync();
+
+        _lines = lines
+            .Select(line =>
+            {
+                var variant = variants.FirstOrDefault(v => v.Id == line.VariantId);
+                if (variant?.Product is null)
+                    return null;
+
+                var image = variant.Product.Images.OrderBy(i => i.SortOrder).FirstOrDefault()?.Url ?? "images/placeholder.svg";
+                return new CartViewLine(variant.Id, variant.Product.Name, variant.Product.Slug,
+                    VariantOptionService.Format(VariantOptionService.FromVariant(variant)), variant.Sku,
+                    "/" + image.TrimStart('/'), variant.Price, line.Quantity, variant.StockQuantity);
+            })
+            .Where(l => l is not null)
+            .Select(l => l!)
+            .ToList();
+    }
+}

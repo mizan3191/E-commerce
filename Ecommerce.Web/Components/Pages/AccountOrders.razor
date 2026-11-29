@@ -1,0 +1,98 @@
+@page "/account/orders"
+@attribute [Authorize]
+
+<PageTitle>My orders · Novera</PageTitle>
+
+<div class="container page">
+    <div class="page-head">
+        <div>
+            <span class="eyebrow">My account</span>
+            <h1>My orders</h1>
+            <p>Track deliveries and reorder your favourites.</p>
+        </div>
+        <div class="row">
+            <a class="btn btn-outline btn-sm" href="/shop">Continue shopping</a>
+            <a class="btn btn-ghost btn-sm" href="/logout">Sign out</a>
+        </div>
+    </div>
+
+    @if (_customer is not null)
+    {
+        <div class="panel" style="margin-bottom: 18px;">
+            <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
+                <span class="avatar" style="width: 46px; height: 46px; font-size: 1rem;">@Initials</span>
+                <div>
+                    <b>@_customer.FullName</b>
+                    <div class="muted" style="font-size: .82rem;">@_customer.Email · @_customer.Phone</div>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_customer.AddressLine))
+                {
+                    <div class="muted" style="font-size: .82rem; margin-left: auto;">
+                        Default address: @_customer.AddressLine, @_customer.City
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    @if (_orders.Count == 0)
+    {
+        <div class="empty-state">
+            <h3>No orders yet</h3>
+            <p>When you place an order it will appear here with live tracking.</p>
+            <p style="margin-top: 18px;"><a class="btn btn-primary" href="/shop">Start shopping</a></p>
+        </div>
+    }
+    else
+    {
+        <div class="orders-list">
+            @foreach (var order in _orders)
+            {
+                <a class="order-card" href="@($"/order/{order.OrderNumber}")">
+                    <div>
+                        <div class="oc-meta">@Money.Date(order.CreatedAt) · @order.OrderNumber</div>
+                        <div class="oc-title">
+                            @order.Items.Count item@(order.Items.Count == 1 ? "" : "s") · @OrderFlow.PaymentLabel(order.PaymentMethod)
+                        </div>
+                        <div class="oc-meta" style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <span class="chip @OrderFlow.ChipClass(order.Status)"><span class="dot"></span>@OrderFlow.Label(order.Status)</span>
+                            <span class="chip @OrderFlow.PaymentChip(order.PaymentStatus)">@OrderFlow.PaymentLabel(order.PaymentStatus)</span>
+                        </div>
+                    </div>
+                    <div class="oc-right">
+                        <div class="oc-total">@Money.Format(order.Total)</div>
+                        <span class="link-arrow">View details →</span>
+                    </div>
+                </a>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Inject] private AppDbContext Db { get; set; } = default!;
+    [Inject] private IHttpContextAccessor HttpCtx { get; set; } = default!;
+
+    private Customer? _customer;
+    private List<Order> _orders = [];
+
+    private string Initials => _customer is null
+        ? "?"
+        : string.Concat(_customer.FullName.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Take(2).Select(p => char.ToUpperInvariant(p[0])));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var user = HttpCtx.HttpContext?.User;
+        var id = user is null ? null : AuthService.GetId(user);
+        if (id is null)
+            return;
+
+        _customer = await Db.Customers.FirstOrDefaultAsync(c => c.Id == id);
+        _orders = await Db.Orders
+            .Where(o => o.CustomerId == id)
+            .Include(o => o.Items)
+            .OrderByDescending(o => o.CreatedAt)
+            .ToListAsync();
+    }
+}

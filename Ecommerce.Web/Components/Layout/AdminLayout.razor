@@ -1,0 +1,85 @@
+@inherits LayoutComponentBase
+@inject NavigationManager Nav
+
+<div class="admin-shell">
+    <aside class="admin-side">
+        <a class="admin-brand" href="/admin/dashboard">
+            <span class="brand-mark">N</span>
+            <div>
+                <b>Novera</b>
+                <span>Store admin</span>
+            </div>
+        </a>
+
+        <nav class="admin-nav">
+            <div class="nav-label">Operate</div>
+            <NavLink href="/admin/dashboard"><span class="ic">▤</span> Dashboard</NavLink>
+            <NavLink href="/admin/orders"><span class="ic">▦</span> Orders</NavLink>
+
+            <div class="nav-label">Catalog</div>
+            <NavLink href="/admin/products"><span class="ic">▣</span> Products</NavLink>
+            <NavLink href="/admin/categories"><span class="ic">◫</span> Categories</NavLink>
+            <NavLink href="/admin/attributes"><span class="ic">⚙</span> Attributes</NavLink>
+
+            <div class="nav-label">Storefront</div>
+            <a href="/" target="_blank"><span class="ic">↗</span> View store</a>
+        </nav>
+
+        <div class="admin-side-foot">
+            <div class="admin-user">
+                <span class="avatar" style="background: var(--gold); color: #23180a;">@Initials</span>
+                <div>
+                    <b>@_name</b>
+                    <span>Administrator</span>
+                </div>
+            </div>
+            <a class="btn btn-outline btn-sm" href="/logout" style="border-color: rgba(255,255,255,.22); color: #d7dcd8;">Sign out</a>
+        </div>
+    </aside>
+
+    <div class="admin-main">
+        <header class="admin-top">
+            <div>
+                <div class="crumb">Novera admin · @Section</div>
+                <h1>@Section</h1>
+            </div>
+            <div class="row">
+                <span class="muted" style="font-size: .78rem;">@Money.ShortDate(DateTime.Now)</span>
+                <span class="avatar" style="background: var(--gold); color: #23180a;">@Initials</span>
+            </div>
+        </header>
+
+        <div class="admin-content">
+            @Body
+        </div>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private string _name = "Store admin";
+
+    private string Initials => string.Concat(_name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Take(2).Select(p => char.ToUpperInvariant(p[0])));
+
+    private string Section => new Uri(Nav.Uri).AbsolutePath switch
+    {
+        var p when p.StartsWith("/admin/orders") => "Orders",
+        var p when p.StartsWith("/admin/products") => "Products",
+        var p when p.StartsWith("/admin/categories") => "Categories",
+        var p when p.StartsWith("/admin/attributes") => "Attributes",
+        _ => "Dashboard"
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthState is not null)
+        {
+            var state = await AuthState;
+            var name = state.User.Identity?.Name;
+            if (!string.IsNullOrWhiteSpace(name))
+                _name = name;
+        }
+    }
+}

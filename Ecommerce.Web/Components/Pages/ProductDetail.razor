@@ -1,0 +1,326 @@
+@page "/product/{Slug}"
+@using Ecommerce.Web.Components.Shared
+@using Ecommerce.DataAccess.Queries
+@using System.ComponentModel.DataAnnotations
+
+<PageTitle>@(_product?.Name ?? "Product") · Novera</PageTitle>
+
+@if (_product is null)
+{
+    <div class="container page">
+        <div class="empty-state">
+            <h3>Product not found</h3>
+            <p>This item may have been removed or renamed.</p>
+            <p style="margin-top: 16px;"><a class="btn btn-primary" href="/shop">Continue shopping</a></p>
+        </div>
+    </div>
+}
+else
+{
+    <div class="container page">
+        <div style="margin-bottom: 18px; font-size: .82rem;" class="muted">
+            <a href="/shop">Shop</a> /
+            <a href="@($"/shop?category={_product.Category?.Slug}")">@_product.Category?.Name</a> /
+            <span>@_product.Name</span>
+        </div>
+
+        <div class="pdp">
+            <div>
+                <div class="gallery-main">
+                    <img src="@MainImage" alt="@_product.Name" />
+                </div>
+                @if (_product.Images.Count > 1)
+                {
+                    <div class="gallery-thumbs">
+                        @for (var i = 0; i < _product.Images.Count; i++)
+                        {
+                            var index = i;
+                            <a class="@(index == _imageIndex ? "active" : "")"
+                               href="@Nav.GetUriWithQueryParameter("img", index)">
+                                <img src="/@_product.Images[index].Url.TrimStart('/')" alt="@_product.Name image @(index + 1)" />
+                            </a>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div>
+                <span class="eyebrow">@_product.Category?.Name</span>
+                <h1 class="pdp-title">@_product.Name</h1>
+                <p class="pdp-sub">@_product.ShortDescription</p>
+
+                <div class="pdp-price">
+                    <b>@PriceText</b>
+                    @if (_product.CompareAtPrice is not null && _product.CompareAtPrice > MinPrice)
+                    {
+                        <s>@Money.Format(_product.CompareAtPrice.Value)</s>
+                        <span class="off">Save @Money.Format(_product.CompareAtPrice.Value - MinPrice)</span>
+                    }
+                </div>
+                <div class="pdp-meta">Inclusive of all taxes · Delivery calculated at checkout</div>
+
+                @if (_error is not null)
+                {
+                    <div class="form-error" style="margin-top: 16px;">@_error</div>
+                }
+                <EditForm Model="Buy" FormName="pdp-buy" OnValidSubmit="AddToCartAsync" method="post">
+                    @foreach (var variantAttribute in VariantAttributes)
+                    {
+                        var definition = variantAttribute.Definition!;
+                        <div class="option-group">
+                            <div class="option-head">
+                                <b>@definition.Name</b>
+                                <span>@SelectedValue(definition.Key)</span>
+                            </div>
+                            @if (definition.InputType == AttributeInputType.Color)
+                            {
+                                <div class="swatches">
+                                    @foreach (var option in OptionValues(definition.Key))
+                                    {
+                                        <label class="swatch">
+                                            <input type="radio" name="option-@definition.Key" value="@option.Name"
+                                                   checked="@(SelectedValue(definition.Key) == option.Name)"
+                                                   disabled="@(!IsOptionAvailable(definition.Key, option.Name))" />
+                                            <span class="swatch-dot" style="background:@option.Hex"></span>
+                                            <span class="swatch-name">@option.Name</span>
+                                        </label>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="sizes">
+                                    @foreach (var option in OptionValues(definition.Key))
+                                    {
+                                        <label class="size-box">
+                                            <input type="radio" name="option-@definition.Key" value="@option.Name"
+                                                   checked="@(SelectedValue(definition.Key) == option.Name)"
+                                                   disabled="@(!IsOptionAvailable(definition.Key, option.Name))" />
+                                            <span>@option.Name</span>
+                                        </label>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <div class="stock-line @StockClass">
+                        <span class="dot"></span> @StockText
+                    </div>
+
+                    <div class="qty-row">
+                        <InputSelect class="select" @bind-Value="Buy.Quantity" aria-label="Quantity">
+                            @for (var q = 1; q <= Math.Min(10, Math.Max(1, SelectedVariant?.StockQuantity ?? 10)); q++)
+                            {
+                                <option value="@q">Qty @q</option>
+                            }
+                        </InputSelect>
+                        <button class="btn btn-primary" type="submit" disabled="@(SelectedVariant?.StockQuantity <= 0)">Add to bag</button>
+                    </div>
+                </EditForm>
+
+                <div class="pdp-perks">
+                    <span>Delivery in 1–2 days inside Dhaka, 2–4 days nationwide</span>
+                    <span>Cash on delivery available for eligible items</span>
+                    <span>Easy 7-day exchange on unused items with original packaging</span>
+                </div>
+
+                <div class="pdp-desc">
+                    <h3>Product details</h3>
+                    <p>@_product.Description</p>
+                    <table class="spec-table">
+                        @if (!string.IsNullOrWhiteSpace(_product.Brand))
+                        {
+                            <tr><td>Brand</td><td>@_product.Brand</td></tr>
+                        }
+                        @foreach (var specification in _product.AttributeValues
+                            .Where(x => !string.IsNullOrWhiteSpace(x.Value))
+                            .OrderBy(x => x.Definition?.SortOrder))
+                        {
+                            <tr><td>@specification.Definition?.Name</td><td>@specification.Value</td></tr>
+                        }
+                        @if (VariantAttributes.Count > 0)
+                        {
+                            <tr>
+                                <td>Available options</td>
+                                <td>@string.Join(" · ", VariantAttributes.Select(x => x.Definition?.Name))</td>
+                            </tr>
+                        }
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        @if (_related.Count > 0)
+        {
+            <section class="section">
+                <div class="section-head">
+                    <div>
+                        <span class="eyebrow">You may also like</span>
+                        <h2 style="margin-top: 8px;">More from @_product.Category?.Name</h2>
+                    </div>
+                    <a class="link-arrow" href="@($"/shop?category={_product.Category?.Slug}")">View category →</a>
+                </div>
+                <div class="product-grid">
+                    @foreach (var product in _related)
+                    {
+                        <ProductCard Product="product" />
+                    }
+                </div>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string Slug { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "img")] private int ImageIndex { get; set; }
+    [SupplyParameterFromForm(FormName = "pdp-buy")] private BuyInput Buy { get; set; } = new();
+
+    [Inject] private AppDbContext Db { get; set; } = default!;
+    [Inject] private CartService Cart { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private IHttpContextAccessor HttpCtx { get; set; } = default!;
+
+    private Product? _product;
+    private List<Product> _related = [];
+    private Dictionary<string, string> _selectedOptions = new(StringComparer.OrdinalIgnoreCase);
+    private string? _error;
+    private int _imageIndex;
+
+    private List<ProductVariant> ActiveVariants => _product?.Variants.Where(v => v.IsActive).ToList() ?? [];
+
+    private List<CategoryAttribute> VariantAttributes => _product?.Category?.Attributes
+        .Where(x => x.IsVariantOption && x.Definition?.IsActive == true)
+        .OrderBy(x => x.SortOrder)
+        .ToList() ?? [];
+
+    private decimal MinPrice => ActiveVariants.Count == 0 ? _product?.BasePrice ?? 0 : ActiveVariants.Min(v => v.Price);
+
+    private decimal MaxPrice => ActiveVariants.Count == 0 ? MinPrice : ActiveVariants.Max(v => v.Price);
+
+    private string PriceText => SelectedVariant is { } selected
+        ? Money.Format(selected.Price)
+        : MinPrice == MaxPrice ? Money.Format(MinPrice) : $"{Money.Format(MinPrice)} – {Money.Format(MaxPrice)}";
+
+    private ProductVariant? SelectedVariant => ActiveVariants.FirstOrDefault(v => VariantAttributes.All(attribute =>
+    {
+        var key = attribute.Definition?.Key ?? "";
+        return _selectedOptions.TryGetValue(key, out var selected)
+            && v.Options.Any(o => o.Definition?.Key == key && o.Value.Equals(selected, StringComparison.OrdinalIgnoreCase));
+    }));
+
+    private string StockClass => SelectedVariant is null ? "stock-out"
+        : SelectedVariant.StockQuantity == 0 ? "stock-out"
+        : SelectedVariant.StockQuantity <= 4 ? "stock-low" : "stock-in";
+
+    private string StockText => SelectedVariant is null ? "Select a valid option combination"
+        : SelectedVariant.StockQuantity == 0 ? "Out of stock for this combination"
+        : SelectedVariant.StockQuantity <= 4 ? $"Hurry — only {SelectedVariant.StockQuantity} left"
+        : "In stock · ships within 24 hours";
+
+    private string MainImage =>
+        _product is null ? "/images/placeholder.svg"
+        : "/" + (_product.Images.ElementAtOrDefault(_imageIndex)?.Url ?? _product.Images.FirstOrDefault()?.Url ?? "images/placeholder.svg").TrimStart('/');
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _imageIndex = Math.Max(0, ImageIndex);
+        _error = null;
+
+        _product = await Db.Products
+            .IncludeCatalogDetails()
+            .FirstOrDefaultAsync(p => p.Slug == Slug && p.IsActive);
+
+        if (_product is null)
+            return;
+
+        var first = ActiveVariants.FirstOrDefault(v => v.StockQuantity > 0) ?? ActiveVariants.FirstOrDefault();
+        _selectedOptions = first is null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : VariantOptionService.FromVariant(first).ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
+
+        _related = await Db.Products
+            .Where(p => p.IsActive && p.CategoryId == _product.CategoryId && p.Id != _product.Id)
+            .IncludeCatalogDetails()
+            .Take(4)
+            .ToListAsync();
+    }
+
+    private List<OptionValue> OptionValues(string key)
+    {
+        var values = ActiveVariants
+            .SelectMany(v => v.Options)
+            .Where(o => o.Definition?.Key == key)
+            .GroupBy(o => o.Value, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new OptionValue(g.Key, g.First().ColorHex ?? "#111827"))
+            .ToList();
+
+        if (key == "size")
+        {
+            var order = new[] { "XXS", "XS", "S", "M", "L", "XL", "XXL", "3XL", "One Size" };
+            return values.OrderBy(x => Array.FindIndex(order, value => value.Equals(x.Name, StringComparison.OrdinalIgnoreCase)) is var index && index >= 0 ? index : 99)
+                .ThenBy(x => x.Name)
+                .ToList();
+        }
+
+        return values;
+    }
+
+    private string SelectedValue(string key) =>
+        _selectedOptions.TryGetValue(key, out var value) ? value : "";
+
+    private bool IsOptionAvailable(string key, string value)
+    {
+        var candidates = ActiveVariants.Where(v => VariantAttributes.All(attribute =>
+        {
+            var attributeKey = attribute.Definition?.Key ?? "";
+            var expected = attributeKey == key ? value : _selectedOptions.GetValueOrDefault(attributeKey);
+            return string.IsNullOrEmpty(expected)
+                || v.Options.Any(o => o.Definition?.Key == attributeKey && o.Value.Equals(expected, StringComparison.OrdinalIgnoreCase));
+        }));
+
+        return candidates.Any(v => v.StockQuantity > 0);
+    }
+
+    private async Task AddToCartAsync()
+    {
+        if (_product is null)
+            return;
+
+        if (HttpCtx.HttpContext is { } context && context.Request.HasFormContentType)
+        {
+            var form = await context.Request.ReadFormAsync();
+            foreach (var attribute in VariantAttributes)
+            {
+                var key = attribute.Definition?.Key ?? "";
+                var value = form[$"option-{key}"].ToString();
+                if (!string.IsNullOrWhiteSpace(value))
+                    _selectedOptions[key] = value;
+            }
+        }
+
+        var variant = SelectedVariant;
+        if (variant is null)
+        {
+            _error = "Please choose a valid option combination.";
+            return;
+        }
+
+        if (variant.StockQuantity <= 0)
+        {
+            _error = "That combination is out of stock. Try another option.";
+            return;
+        }
+
+        Cart.Add(variant.Id, Math.Min(Buy.Quantity, variant.StockQuantity));
+        Nav.NavigateTo("/cart", forceLoad: true);
+    }
+
+    private sealed record OptionValue(string Name, string Hex);
+
+    private sealed class BuyInput
+    {
+        [Range(1, 20)] public int Quantity { get; set; } = 1;
+    }
+}

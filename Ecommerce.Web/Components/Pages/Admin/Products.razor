@@ -1,0 +1,199 @@
+@page "/admin/products"
+@layout AdminLayout
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Products · Novera admin</PageTitle>
+
+<div class="page-head" style="margin-bottom: 20px;">
+    <div>
+        <span class="eyebrow">Catalog</span>
+        <h1>Products</h1>
+        <p>@_totalCount products · @_categories.Count categories</p>
+    </div>
+    <a class="btn btn-primary" href="/admin/products/new">+ New product</a>
+</div>
+
+<form class="panel" method="get" action="/admin/products" style="display: flex; gap: 10px; padding: 14px 16px; margin-bottom: 18px; flex-wrap: wrap;">
+    <input class="input" type="search" name="q" value="@Query" placeholder="Search name, SKU or slug…" style="max-width: 320px;" />
+    <select class="input" name="category" style="max-width: 200px;">
+        <option value="0" selected="@(CategoryId == 0)">All categories</option>
+        @foreach (var category in _categories)
+        {
+            <option value="@category.Id" selected="@(CategoryId == category.Id)">@category.Name</option>
+        }
+    </select>
+    <button class="btn btn-outline" type="submit">Filter</button>
+    @if (!string.IsNullOrWhiteSpace(Query) || CategoryId != 0)
+    {
+        <a class="btn btn-ghost" href="/admin/products">Clear</a>
+    }
+</form>
+
+<EditForm Model="ActionInput" FormName="product-action" OnSubmit="ToggleAsync" method="post">
+    <div class="panel" style="padding: 0; overflow: hidden;">
+        <div style="overflow-x: auto;">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Product</th>
+                        <th>Category</th>
+                        <th>Variants</th>
+                        <th>Stock</th>
+                        <th>Price</th>
+                        <th>Flags</th>
+                        <th>Status</th>
+                        <th style="text-align: right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var product in _products)
+                    {
+                        var stock = product.Variants.Sum(v => v.StockQuantity);
+                        var image = product.Images.OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefault();
+                        <tr>
+                            <td>
+                                <div style="display: flex; align-items: center; gap: 10px;">
+                                    <img src="@Img(image)" alt="" style="width: 42px; height: 52px; object-fit: cover; border-radius: 8px; background: #f1f2f3;" />
+                                    <div style="min-width: 0;">
+                                        <b style="font-size: .86rem;">@product.Name</b>
+                                        <div class="muted" style="font-size: .74rem;">@product.Slug</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>@product.Category?.Name</td>
+                            <td>@product.Variants.Count</td>
+                            <td>
+                                <span class="chip @(stock == 0 ? "st-cancelled" : stock <= 10 ? "st-packed" : "st-confirmed")">@stock units</span>
+                            </td>
+                            <td><b>@Money.Format(product.BasePrice)</b></td>
+                            <td>
+                                <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+                                    @if (product.IsFeatured)
+                                    {
+                                        <span class="badge badge-sale">Featured</span>
+                                    }
+                                    @if (product.IsNewArrival)
+                                    {
+                                        <span class="badge badge-new">New</span>
+                                    }
+                                </div>
+                            </td>
+                            <td>
+                                <span class="chip @(product.IsActive ? "pay-paid" : "pay-failed")">@(product.IsActive ? "Live" : "Hidden")</span>
+                            </td>
+                            <td>
+                                <div class="row" style="justify-content: flex-end; gap: 6px;">
+                                    <button class="btn btn-ghost btn-sm" type="submit" name="ActionInput.Action" value="@($"active:{product.Id}")">
+                                        @(product.IsActive ? "Hide" : "Publish")
+                                    </button>
+                                    <button class="btn btn-ghost btn-sm" type="submit" name="ActionInput.Action" value="@($"featured:{product.Id}")">
+                                        @(product.IsFeatured ? "Unfeature" : "Feature")
+                                    </button>
+                                    <a class="btn btn-outline btn-sm" href="@($"/admin/products/{product.Id}")">Edit</a>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    @if (_products.Count == 0)
+                    {
+                        <tr><td colspan="8" class="muted">No products match this filter.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</EditForm>
+
+@if (_pageCount > 1)
+{
+    <div class="row" style="justify-content: space-between; margin-top: 16px;">
+        <span class="muted" style="font-size: .8rem;">Page @(Page) of @_pageCount · @_totalCount products</span>
+        <div class="row" style="gap: 6px;">
+            <a class="btn btn-outline btn-sm" href="@PageUrl(Page - 1)" style="@(Page <= 1 ? "pointer-events:none; opacity:.4;" : "")">← Prev</a>
+            <a class="btn btn-outline btn-sm" href="@PageUrl(Page + 1)" style="@(Page >= _pageCount ? "pointer-events:none; opacity:.4;" : "")">Next →</a>
+        </div>
+    </div>
+}
+
+@code {
+    [Inject] private AppDbContext Db { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "q")] private string? Query { get; set; }
+    [SupplyParameterFromQuery(Name = "category")] private int CategoryId { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] private int Page { get; set; } = 1;
+    [SupplyParameterFromForm(FormName = "product-action")] private ProductAction ActionInput { get; set; } = new();
+
+    private const int PageSize = 10;
+
+    private List<Category> _categories = [];
+    private List<Product> _products = [];
+    private int _totalCount;
+    private int _pageCount = 1;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Page < 1) Page = 1;
+
+        _categories = await Db.Categories.OrderBy(c => c.SortOrder).ToListAsync();
+
+        var query = Db.Products
+            .Include(p => p.Category)
+            .Include(p => p.Images)
+            .Include(p => p.Variants)
+            .AsQueryable();
+
+        if (CategoryId > 0)
+            query = query.Where(p => p.CategoryId == CategoryId);
+
+        if (!string.IsNullOrWhiteSpace(Query))
+        {
+            var term = Query.Trim();
+            query = query.Where(p =>
+                p.Name.Contains(term) ||
+                p.Slug.Contains(term) ||
+                p.Variants.Any(v => v.Sku.Contains(term)));
+        }
+
+        _totalCount = await query.CountAsync();
+        _pageCount = Math.Max(1, (int)Math.Ceiling(_totalCount / (double)PageSize));
+        if (Page > _pageCount) Page = _pageCount;
+
+        _products = await query
+            .OrderBy(p => p.Category!.SortOrder)
+            .ThenBy(p => p.Name)
+            .Skip((Page - 1) * PageSize)
+            .Take(PageSize)
+            .ToListAsync();
+    }
+
+    private async Task ToggleAsync(EditContext context)
+    {
+        var parts = (ActionInput.Action ?? "").Split(':');
+        if (parts.Length != 2 || !int.TryParse(parts[1], out var productId))
+            return;
+
+        var product = await Db.Products.FindAsync(productId);
+        if (product is null)
+            return;
+
+        if (parts[0] == "active")
+            product.IsActive = !product.IsActive;
+        else if (parts[0] == "featured")
+            product.IsFeatured = !product.IsFeatured;
+
+        await Db.SaveChangesAsync();
+        Nav.NavigateTo(Nav.Uri, forceLoad: true);
+    }
+
+    private string PageUrl(int page) =>
+        Nav.GetUriWithQueryParameter("page", Math.Clamp(page, 1, _pageCount));
+
+    private static string Img(string? url) =>
+        string.IsNullOrWhiteSpace(url) ? "/images/placeholder.svg" : "/" + url.TrimStart('/');
+
+    private sealed class ProductAction
+    {
+        public string? Action { get; set; }
+    }
+}
